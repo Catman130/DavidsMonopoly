@@ -1,27 +1,19 @@
 class_name TurnManager
 extends Node
 
+@onready var roll_controller = $"/root/Game/RollController"
+@onready var roll_button = $"/root/Game/RollButton"
+@onready var game_manager = $"/root/Game"
+
 signal state_changed(state)
 signal player_changed(player)
-
-#signal dice_rolled(die1, die2, total)
 
 #signal property_purchase_requested(property)
 
 var current_state : TurnState.State
 
-var roll_total : int = 0
-var die1 : int = 0
-var die2 : int = 0
-
 var landing_tile : TileData
 #var landing_property : PropertyData
-
-var game_manager
-
-func initialize(manager):
-	game_manager = manager
-
 
 func start_game():
 	change_state(TurnState.State.START_TURN)
@@ -43,6 +35,9 @@ func change_state(new_state : TurnState.State):
 
 		TurnState.State.MOVE_PLAYER:
 			enter_move_player()
+
+		TurnState.State.ROLL_DICE_ANIMATION_DONE:
+			enter_roll_dice_animation_done()
 
 		#TurnState.State.RESOLVE_TILE:
 			#enter_resolve_tile()
@@ -72,20 +67,25 @@ func enter_start_turn():
 
 func enter_roll_dice():
 
+	roll_button.disabled = false
 	print("Waiting for player to roll")
-
+	roll_dice()
 
 func roll_dice():
-
-	if current_state != TurnState.State.ROLL_DICE:
-		return
-
-	print("Rolled: ", roll_total)
 	
+	if not can_roll_dice():
+		return
+		
+	roll_button.disabled = true
+	roll_controller.roll_dice()
+
+func enter_roll_dice_animation_done():
 	change_state(TurnState.State.MOVE_PLAYER)
 
-
 func enter_move_player():
+	var roll_total: int = roll_controller._get_total_roll_number()
+	print("Roll total: " + str(roll_total))
+
 	var player = game_manager.current_player()
 
 	player.board_position += roll_total
@@ -290,3 +290,6 @@ func enter_end_turn():
 	change_state(
 		TurnState.State.START_TURN
 	)
+
+func can_roll_dice() -> bool:
+	return current_state == TurnState.State.ROLL_DICE

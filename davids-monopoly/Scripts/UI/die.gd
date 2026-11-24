@@ -5,9 +5,6 @@ signal roll_finished(value)
 
 @onready var sprite = $Sprite2D
 @onready var timer = $Timer
-#@onready var label = $Label
-
-var dice_logic := DiceLogic.new()
 
 var dice_faces = []
 
@@ -43,7 +40,7 @@ func roll_die():
 	elapsed_time = 0.0
 
 	# Get final result from logic
-	final_value = dice_logic.roll()
+	final_value = randi_range(1, 6)
 
 	timer.wait_time = ANIMATION_SPEED
 	timer.start()
@@ -61,12 +58,9 @@ func _on_timer_timeout():
 
 func finish_roll():
 	timer.stop()
-
+	
 	# Display actual result
 	sprite.texture = dice_faces[final_value - 1]
-
-	#label.text = str(final_value)
 	
 	rolling = false
-
 	emit_signal("roll_finished", final_value)

@@ -1,10 +1,10 @@
 extends Button
 
-@onready var roll_controller = $"/root/Game/RollController"
+@onready var turn_manager = $"/root/Game/TurnManager"
 
 # Called when the node enters the scene tree for the first time.
 func _ready() -> void:
 	pressed.connect(_on_roll_button_pressed)
 	
 func _on_roll_button_pressed():
-	roll_controller.roll_dice()
+	turn_manager.change_state(TurnState.State.ROLL_DICE)

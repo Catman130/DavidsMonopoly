@@ -7,6 +7,9 @@
 [ext_resource type="Script" uid="uid://blyp55floqqd5" path="res://Scripts/UI/RollButton.gd" id="2_8gbba"]
 [ext_resource type="Script" uid="uid://dsy5s3gfoi43w" path="res://Scripts/UI/Die.gd" id="3_jjvhh"]
 [ext_resource type="Texture2D" uid="uid://yaww3bvidrxq" path="res://Images/DiceImages/Dice1.png" id="5_kry3j"]
+[ext_resource type="Script" uid="uid://daysk1tf2otyj" path="res://Scripts/UI/PlayerToken.gd" id="8_344ge"]
+[ext_resource type="Texture2D" uid="uid://clgtxesott7sy" path="res://Images/Pawns/car.png" id="9_hptm8"]
+[ext_resource type="Script" uid="uid://dbgktoxrwxotq" path="res://Scripts/UI/PlayerTopPanelGrid.gd" id="9_ynf5e"]
 
 [node name="Game" type="Node2D" unique_id=245838472]
 script = ExtResource("1_21xkr")
@@ -56,3 +59,34 @@ scale = Vector2(0.1224074, 0.1219231)
 texture = ExtResource("5_kry3j")
 
 [node name="Timer" type="Timer" parent="Dice/Die2" unique_id=1362448607]
+
+[node name="Players" type="Node2D" parent="." unique_id=1385623607]
+position = Vector2(380, 336)
+
+[node name="Player" type="Node2D" parent="Players" unique_id=1168878256]
+position = Vector2(235, 274)
+script = ExtResource("8_344ge")
+
+[node name="Sprite2D" type="Sprite2D" parent="Players/Player" unique_id=281369625]
+scale = Vector2(0.044191945, 0.044191938)
+texture = ExtResource("9_hptm8")
+
+[node name="PlayerTopPanelGrid" type="Node2D" parent="." unique_id=458312400]
+script = ExtResource("9_ynf5e")
+
+[node name="NameLabel" type="Label" parent="PlayerTopPanelGrid" unique_id=1197047956]
+offset_right = 101.0
+offset_bottom = 34.0
+theme_override_font_sizes/font_size = 24
+
+[node name="MoneyLabel" type="Label" parent="PlayerTopPanelGrid" unique_id=1177506573]
+offset_right = 40.0
+offset_bottom = 23.0
+theme_override_font_sizes/font_size = 24
+
+[node name="MoneyLabelStaticText" type="Label" parent="PlayerTopPanelGrid" unique_id=1889895659]
+offset_left = 116.0
+offset_right = 207.0
+offset_bottom = 34.0
+theme_override_font_sizes/font_size = 24
+text = "Money: "

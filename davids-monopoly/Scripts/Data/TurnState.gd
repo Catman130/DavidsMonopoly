@@ -1,8 +1,10 @@
 class_name TurnState
+extends RefCounted
 
 enum State {
 	START_TURN,
 	ROLL_DICE,
+	ROLL_DICE_ANIMATION_DONE,
 	MOVE_PLAYER,
 	RESOLVE_TILE,
 	PROPERTY_DECISION,

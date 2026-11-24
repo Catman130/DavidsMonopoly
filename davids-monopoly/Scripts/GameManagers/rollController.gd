@@ -1,7 +1,7 @@
 class_name RollManager
 extends Node
 
-signal roll_completed(total)
+signal roll_completed()
 
 @onready var die1 = $"/root/Game/Dice/Die1"
 @onready var die2 = $"/root/Game/Dice/Die2"
@@ -35,4 +35,8 @@ func _check_roll_complete():
 	if completed_rolls < 2:
 		return
 
-	emit_signal("roll_completed", die1_result + die2_result)
+	emit_signal("roll_completed")
+	
+func _get_total_roll_number() -> int:
+	print("DIce 1: " + str(die1_result))
+	return die1_result + die2_result
