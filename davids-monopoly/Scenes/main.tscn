@@ -1,0 +1,12 @@
+[gd_scene format=3 uid="uid://b2t7f3emq3rbu"]
+
+[ext_resource type="Texture2D" uid="uid://bcqtkohqxgy3j" path="res://Scenes/Images/Board.jpg" id="1_jjgbg"]
+
+[node name="Node2D" type="Node2D" unique_id=245838472]
+
+[node name="Board" type="Node2D" parent="." unique_id=1538366249]
+
+[node name="BoardBackground" type="Sprite2D" parent="Board" unique_id=968427459]
+position = Vector2(371.75, 360.75)
+scale = Vector2(0.18636067, 0.18636067)
+texture = ExtResource("1_jjgbg")
