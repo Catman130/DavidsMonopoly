@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bcqtkohqxgy3j"
-path="res://.godot/imported/Board.jpg-13e0c10277b6ea9fac6dc986de9c6023.ctex"
+uid="uid://8dqhn1decafy"
+path="res://.godot/imported/Dice6.png-6b3b4894fda0772a7e6c7b795b7921d0.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://Scenes/Images/Board.jpg"
-dest_files=["res://.godot/imported/Board.jpg-13e0c10277b6ea9fac6dc986de9c6023.ctex"]
+source_file="res://Images/DiceImages/Dice6.png"
+dest_files=["res://.godot/imported/Dice6.png-6b3b4894fda0772a7e6c7b795b7921d0.ctex"]
 
 [params]
 

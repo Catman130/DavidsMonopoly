@@ -1,0 +1,45 @@
+[gd_scene format=3 uid="uid://b2t7f3emq3rbu"]
+
+[ext_resource type="Texture2D" uid="uid://bcqtkohqxgy3j" path="res://Images/Board.jpg" id="1_jjgbg"]
+[ext_resource type="Script" uid="uid://blyp55floqqd5" path="res://Scripts/UI/roll_button.gd" id="2_8gbba"]
+[ext_resource type="Texture2D" uid="uid://yaww3bvidrxq" path="res://Images/DiceImages/Dice1.png" id="5_kry3j"]
+
+[node name="Game" type="Node2D" unique_id=245838472]
+
+[node name="Board" type="Node2D" parent="." unique_id=1538366249]
+
+[node name="BoardBackground" type="Sprite2D" parent="Board" unique_id=968427459]
+position = Vector2(371.75, 360.75)
+scale = Vector2(0.18636067, 0.18636067)
+texture = ExtResource("1_jjgbg")
+
+[node name="RollButton" type="Button" parent="." unique_id=1049704973]
+offset_left = 266.0
+offset_top = 29.0
+offset_right = 353.0
+offset_bottom = 61.0
+text = "Roll"
+script = ExtResource("2_8gbba")
+
+[node name="Dice" type="Node2D" parent="." unique_id=785665882]
+position = Vector2(309, 117)
+
+[node name="Die1" type="Node2D" parent="Dice" unique_id=1437934905]
+position = Vector2(-49, -1)
+
+[node name="Sprite2D" type="Sprite2D" parent="Dice/Die1" unique_id=1192913773]
+position = Vector2(0, -1)
+scale = Vector2(0.1224074, 0.1219231)
+texture = ExtResource("5_kry3j")
+
+[node name="Timer" type="Timer" parent="Dice/Die1" unique_id=705513354]
+
+[node name="Die2" type="Node2D" parent="Dice" unique_id=206919609]
+position = Vector2(52, -6)
+
+[node name="Sprite2D" type="Sprite2D" parent="Dice/Die2" unique_id=536646619]
+position = Vector2(3.0517578e-05, 3.0000076)
+scale = Vector2(0.1224074, 0.1219231)
+texture = ExtResource("5_kry3j")
+
+[node name="Timer" type="Timer" parent="Dice/Die2" unique_id=1362448607]
