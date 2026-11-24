@@ -1,0 +1,12 @@
+class_name TurnState
+
+enum State {
+	START_TURN,
+	ROLL_DICE,
+	MOVE_PLAYER,
+	RESOLVE_TILE,
+	PROPERTY_DECISION,
+	AUCTION,
+	JAIL_DECISION,
+	END_TURN
+}

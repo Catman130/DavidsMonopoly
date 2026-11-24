@@ -1,5 +1,5 @@
-extends Node
 class_name RollManager
+extends Node
 
 signal roll_completed(total)
 

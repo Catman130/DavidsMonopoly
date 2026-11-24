@@ -2,15 +2,19 @@
 
 [ext_resource type="Script" uid="uid://chfgc2siohj68" path="res://Scripts/GameManagers/Game.gd" id="1_21xkr"]
 [ext_resource type="Texture2D" uid="uid://bcqtkohqxgy3j" path="res://Images/Board.jpg" id="1_jjgbg"]
-[ext_resource type="Script" uid="uid://bxl8ckjiod3fb" path="res://Scripts/GameManagers/rollController.gd" id="1_kry3j"]
-[ext_resource type="Script" uid="uid://blyp55floqqd5" path="res://Scripts/UI/roll_button.gd" id="2_8gbba"]
-[ext_resource type="Script" uid="uid://dsy5s3gfoi43w" path="res://Scripts/UI/die.gd" id="3_jjvhh"]
+[ext_resource type="Script" uid="uid://bxl8ckjiod3fb" path="res://Scripts/GameManagers/RollController.gd" id="1_kry3j"]
+[ext_resource type="Script" uid="uid://b1op6uwmlk8e0" path="res://Scripts/GameManagers/TurnManager.gd" id="2_6bp64"]
+[ext_resource type="Script" uid="uid://blyp55floqqd5" path="res://Scripts/UI/RollButton.gd" id="2_8gbba"]
+[ext_resource type="Script" uid="uid://dsy5s3gfoi43w" path="res://Scripts/UI/Die.gd" id="3_jjvhh"]
 [ext_resource type="Texture2D" uid="uid://yaww3bvidrxq" path="res://Images/DiceImages/Dice1.png" id="5_kry3j"]
 
 [node name="Game" type="Node2D" unique_id=245838472]
 script = ExtResource("1_21xkr")
 
-[node name="RollController" type="Node2D" parent="." unique_id=2142206567]
+[node name="TurnManager" type="Node" parent="." unique_id=545050603]
+script = ExtResource("2_6bp64")
+
+[node name="RollController" type="Node" parent="." unique_id=1852668272]
 script = ExtResource("1_kry3j")
 
 [node name="Board" type="Node2D" parent="." unique_id=1538366249]
