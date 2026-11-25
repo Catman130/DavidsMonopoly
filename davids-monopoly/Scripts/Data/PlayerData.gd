@@ -1,24 +1,26 @@
 class_name PlayerData
-extends RefCounted
+extends Resource
 
 signal money_changed(amount: int)
 signal position_changed(position: int)
 
-var id: int
-var player_name: String
-var money: int = 1500
-var position: int = 0
+@export var id: int
+@export var player_name: String
+@export var token_id: int
+@export var money: int = 1500
+@export var position: int = 0
 
 func _init(
 	p_id: int,
-	p_name: String
+	p_name: String,
+	p_token_id: int
 ) -> void:
 	id = p_id
 	player_name = p_name
+	token_id = p_token_id
 
-func move_spaces(spaces: int, board_size: int) -> void:
-	position = (position + spaces) % board_size
-	position_changed.emit(position)
+func change_position(new_position: int) -> void:
+	position = new_position
 
 func add_money(amount: int) -> void:
 	money += amount

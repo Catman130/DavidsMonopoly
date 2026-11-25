@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://clgtxesott7sy"
-path="res://.godot/imported/car.png-db96fce3aaf81f71415228fc2f6831f0.ctex"
+uid="uid://ci61w2seuqar5"
+path="res://.godot/imported/dog.png-d790262f3d423d4717c8e7be87a69a1c.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://Images/Pawns/car.png"
-dest_files=["res://.godot/imported/car.png-db96fce3aaf81f71415228fc2f6831f0.ctex"]
+source_file="res://Images/Tokens/dog.png"
+dest_files=["res://.godot/imported/dog.png-d790262f3d423d4717c8e7be87a69a1c.ctex"]
 
 [params]
 

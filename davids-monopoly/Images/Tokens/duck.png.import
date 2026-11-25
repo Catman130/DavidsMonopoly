@@ -3,15 +3,15 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://rba3o6ox0mod"
-path="res://.godot/imported/duck.png-61a2e0b33242045d24dcd89e46dacfd1.ctex"
+path="res://.godot/imported/duck.png-4581503d580bb889844dfe54facd3f5b.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://Images/Pawns/duck.png"
-dest_files=["res://.godot/imported/duck.png-61a2e0b33242045d24dcd89e46dacfd1.ctex"]
+source_file="res://Images/Tokens/duck.png"
+dest_files=["res://.godot/imported/duck.png-4581503d580bb889844dfe54facd3f5b.ctex"]
 
 [params]
 

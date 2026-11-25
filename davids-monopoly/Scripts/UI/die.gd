@@ -63,4 +63,5 @@ func finish_roll():
 	sprite.texture = dice_faces[final_value - 1]
 	
 	rolling = false
-	emit_signal("roll_finished", final_value)
+	
+	roll_finished.emit(final_value)

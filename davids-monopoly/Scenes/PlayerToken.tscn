@@ -1,0 +1,11 @@
+[gd_scene format=3 uid="uid://bgelbth3epmlf"]
+
+[ext_resource type="Script" uid="uid://daysk1tf2otyj" path="res://Scripts/UI/PlayerToken.gd" id="1_v0iea"]
+[ext_resource type="Texture2D" uid="uid://rba3o6ox0mod" path="res://Images/Tokens/duck.png" id="2_al86e"]
+
+[node name="PlayerToken" type="Node2D" unique_id=1316589205]
+script = ExtResource("1_v0iea")
+
+[node name="Sprite2D" type="Sprite2D" parent="." unique_id=305054627]
+scale = Vector2(0.19578654, 0.1957865)
+texture = ExtResource("2_al86e")

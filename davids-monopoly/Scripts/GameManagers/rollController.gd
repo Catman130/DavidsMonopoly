@@ -35,7 +35,7 @@ func _check_roll_complete():
 	if completed_rolls < 2:
 		return
 
-	emit_signal("roll_completed")
+	roll_completed.emit()
 	
 func _get_total_roll_number() -> int:
 	print("DIce 1: " + str(die1_result))
