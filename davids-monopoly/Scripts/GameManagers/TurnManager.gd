@@ -3,8 +3,8 @@ extends Node
 
 @onready var roll_controller = $"/root/Game/RollController"
 @onready var roll_button = $"/root/Game/RollButton"
-@onready var game_manager = $"/root/Game"
-@onready var board = $"/root/Game/Board"
+@onready var game_manager = $"/root/Game" as Game
+@onready var board = $"/root/Game/Board" as Board
 
 signal state_changed(state)
 signal player_changed(player)
@@ -18,6 +18,7 @@ var landing_tile : TileData
 
 
 func start_game():
+	board.connect("token_passed_go", player_passed_go)
 	board.connect("token_done_moving", end_move_player)
 	change_state(TurnState.State.START_TURN)
 
@@ -42,8 +43,8 @@ func change_state(new_state : TurnState.State):
 		TurnState.State.ROLL_DICE_ANIMATION_DONE:
 			enter_roll_dice_animation_done()
 
-		#TurnState.State.RESOLVE_TILE:
-			#enter_resolve_tile()
+		TurnState.State.RESOLVE_TILE:
+			enter_resolve_tile()
 
 		TurnState.State.PROPERTY_DECISION:
 			enter_property_decision()
@@ -89,8 +90,9 @@ func enter_move_player():
 	var player = game_manager.get_current_player()
 	var oldPostion = player.position
 	
-	board.move_player(player.id, oldPostion, roll_total)
 	player.change_position(roll_total)
+	board.move_player(player.id, oldPostion, roll_total)
+	
 	
 	
 	
@@ -109,11 +111,24 @@ func enter_move_player():
 	#)
 	#change_state(TurnState.State.RESOLVE_TILE)
 
+func player_passed_go():
+	var player = game_manager.get_current_player()
+	player.change_money(200)
+
 func end_move_player():
-	change_state(TurnState.State.START_TURN)
+	change_state(TurnState.State.RESOLVE_TILE)
 
-#func enter_resolve_tile():
-
+func enter_resolve_tile():
+	
+	var player = game_manager.get_current_player()
+	
+	print ("player postion: " + str(player.position))
+	
+	match player.position:
+		14:
+			var chance_card: ChanceCard = board.draw_card()
+			chance_card.execute(player, board)
+	
 	#match landing_tile.tile_type:
 
 		#TileData.TileType.PROPERTY:

@@ -1,6 +1,7 @@
 class_name PlayerToken
 extends Node2D
 
+signal token_passed_go
 signal movement_finished
 
 enum Token {
@@ -28,6 +29,11 @@ func animate_to_positions(
 ) -> void:
 	await get_tree().create_timer(0.35).timeout
 	for board_pos in positions:
+		
+		#Check to see if player passed go
+		if board_pos == Vector2(602.0, 587.0):
+			token_passed_go.emit()
+		
 		position = board_pos
 		await get_tree().create_timer(0.35).timeout
 

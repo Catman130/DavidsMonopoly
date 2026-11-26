@@ -8,6 +8,7 @@
 [ext_resource type="Script" uid="uid://dsy5s3gfoi43w" path="res://Scripts/UI/Die.gd" id="3_jjvhh"]
 [ext_resource type="Script" uid="uid://dajiepb1axh7m" path="res://Scripts/UI/Board.gd" id="4_d1ilt"]
 [ext_resource type="Texture2D" uid="uid://yaww3bvidrxq" path="res://Images/DiceImages/Dice1.png" id="5_kry3j"]
+[ext_resource type="Script" uid="uid://cikg2ascbvjul" path="res://Scripts/UI/test_move_button.gd" id="7_hptm8"]
 [ext_resource type="Script" uid="uid://dbgktoxrwxotq" path="res://Scripts/UI/PlayerTopPanelGrid.gd" id="9_ynf5e"]
 
 [node name="Game" type="Node2D" unique_id=245838472]
@@ -40,8 +41,16 @@ offset_bottom = 61.0
 text = "Roll"
 script = ExtResource("2_8gbba")
 
+[node name="TestMoveButton" type="Button" parent="." unique_id=1868666172]
+offset_left = 367.0
+offset_top = 27.0
+offset_right = 460.0
+offset_bottom = 64.0
+text = "Test"
+script = ExtResource("7_hptm8")
+
 [node name="Dice" type="Node2D" parent="." unique_id=785665882]
-position = Vector2(309, 117)
+position = Vector2(348, 218)
 
 [node name="Die1" type="Node2D" parent="Dice" unique_id=1437934905]
 position = Vector2(-49, -1)

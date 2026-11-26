@@ -25,10 +25,6 @@ func get_position() -> int:
 func change_position(amount_to_change: int) -> void:
 	position += amount_to_change
 
-func add_money(amount: int) -> void:
+func change_money(amount: int) -> void:
 	money += amount
-	money_changed.emit(money)
-
-func remove_money(amount: int) -> void:
-	money -= amount
 	money_changed.emit(money)

@@ -18,7 +18,6 @@ func _ready() -> void:
 	player_top_panel_grid.bind(newPlayer)
 	
 	turn_manager.start_game()
-	#turn_manager.change_state(TurnState.State.START_TURN)
 	
 func get_current_player() -> PlayerData:
 	return game_data.get_current_player()
