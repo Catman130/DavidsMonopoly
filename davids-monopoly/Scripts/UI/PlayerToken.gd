@@ -26,16 +26,9 @@ func setup(token_id: int, start_position: Vector2) -> void:
 func animate_to_positions(
 	positions: Array[Vector2]
 ) -> void:
+	await get_tree().create_timer(0.35).timeout
 	for board_pos in positions:
-		var tween: Tween = create_tween()
-
-		tween.tween_property(
-			self,
-			"position",
-			board_pos,
-			0.5
-		)
-
-		await tween.finished
+		position = board_pos
+		await get_tree().create_timer(0.35).timeout
 
 	movement_finished.emit()

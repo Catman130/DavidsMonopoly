@@ -19,8 +19,11 @@ func _init(
 	player_name = p_name
 	token_id = p_token_id
 
-func change_position(new_position: int) -> void:
-	position = new_position
+func get_position() -> int:
+	return position
+
+func change_position(amount_to_change: int) -> void:
+	position += amount_to_change
 
 func add_money(amount: int) -> void:
 	money += amount

@@ -38,5 +38,4 @@ func _check_roll_complete():
 	roll_completed.emit()
 	
 func _get_total_roll_number() -> int:
-	print("DIce 1: " + str(die1_result))
 	return die1_result + die2_result

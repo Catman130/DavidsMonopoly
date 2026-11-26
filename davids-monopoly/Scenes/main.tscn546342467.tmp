@@ -1,0 +1,88 @@
+[gd_scene format=3 uid="uid://b2t7f3emq3rbu"]
+
+[ext_resource type="Script" uid="uid://chfgc2siohj68" path="res://Scripts/GameManagers/Game.gd" id="1_21xkr"]
+[ext_resource type="Texture2D" uid="uid://bcqtkohqxgy3j" path="res://Images/Board.jpg" id="1_jjgbg"]
+[ext_resource type="Script" uid="uid://bxl8ckjiod3fb" path="res://Scripts/GameManagers/RollController.gd" id="1_kry3j"]
+[ext_resource type="Script" uid="uid://b1op6uwmlk8e0" path="res://Scripts/GameManagers/TurnManager.gd" id="2_6bp64"]
+[ext_resource type="Script" uid="uid://blyp55floqqd5" path="res://Scripts/UI/RollButton.gd" id="2_8gbba"]
+[ext_resource type="Script" uid="uid://dsy5s3gfoi43w" path="res://Scripts/UI/Die.gd" id="3_jjvhh"]
+[ext_resource type="Script" uid="uid://dajiepb1axh7m" path="res://Scripts/UI/Board.gd" id="4_d1ilt"]
+[ext_resource type="Texture2D" uid="uid://yaww3bvidrxq" path="res://Images/DiceImages/Dice1.png" id="5_kry3j"]
+[ext_resource type="Script" uid="uid://dbgktoxrwxotq" path="res://Scripts/UI/PlayerTopPanelGrid.gd" id="9_ynf5e"]
+
+[node name="Game" type="Node2D" unique_id=245838472]
+script = ExtResource("1_21xkr")
+
+[node name="TurnManager" type="Node" parent="." unique_id=545050603]
+script = ExtResource("2_6bp64")
+
+[node name="RollController" type="Node" parent="." unique_id=1852668272]
+script = ExtResource("1_kry3j")
+
+[node name="Board" type="Node2D" parent="." unique_id=1538366249]
+script = ExtResource("4_d1ilt")
+
+[node name="BoardBackground" type="Sprite2D" parent="Board" unique_id=968427459]
+position = Vector2(354, 343)
+scale = Vector2(0.18636067, 0.18636067)
+texture = ExtResource("1_jjgbg")
+
+[node name="ReferencePositions" type="Node" parent="Board" unique_id=656171902]
+
+[node name="BottomLeftCorner" type="Node2D" parent="Board/ReferencePositions" unique_id=2092198711]
+position = Vector2(602, 587)
+
+[node name="RollButton" type="Button" parent="." unique_id=1049704973]
+offset_left = 266.0
+offset_top = 29.0
+offset_right = 353.0
+offset_bottom = 61.0
+text = "Roll"
+script = ExtResource("2_8gbba")
+
+[node name="Dice" type="Node2D" parent="." unique_id=785665882]
+position = Vector2(309, 117)
+
+[node name="Die1" type="Node2D" parent="Dice" unique_id=1437934905]
+position = Vector2(-49, -1)
+script = ExtResource("3_jjvhh")
+
+[node name="Sprite2D" type="Sprite2D" parent="Dice/Die1" unique_id=1192913773]
+position = Vector2(0, -1)
+scale = Vector2(0.1224074, 0.1219231)
+texture = ExtResource("5_kry3j")
+
+[node name="Timer" type="Timer" parent="Dice/Die1" unique_id=705513354]
+
+[node name="Die2" type="Node2D" parent="Dice" unique_id=206919609]
+position = Vector2(52, -6)
+script = ExtResource("3_jjvhh")
+
+[node name="Sprite2D" type="Sprite2D" parent="Dice/Die2" unique_id=536646619]
+position = Vector2(3.0517578e-05, 3.0000076)
+scale = Vector2(0.1224074, 0.1219231)
+texture = ExtResource("5_kry3j")
+
+[node name="Timer" type="Timer" parent="Dice/Die2" unique_id=1362448607]
+
+[node name="PlayerTopPanelGrid" type="Node2D" parent="." unique_id=458312400]
+script = ExtResource("9_ynf5e")
+
+[node name="NameLabel" type="Label" parent="PlayerTopPanelGrid" unique_id=1197047956]
+offset_right = 101.0
+offset_bottom = 34.0
+theme_override_font_sizes/font_size = 24
+
+[node name="MoneyLabel" type="Label" parent="PlayerTopPanelGrid" unique_id=1177506573]
+offset_left = 209.0
+offset_top = 3.0
+offset_right = 249.0
+offset_bottom = 37.0
+theme_override_font_sizes/font_size = 24
+
+[node name="MoneyLabelStaticText" type="Label" parent="PlayerTopPanelGrid" unique_id=1889895659]
+offset_left = 116.0
+offset_right = 207.0
+offset_bottom = 34.0
+theme_override_font_sizes/font_size = 24
+text = "Money: "

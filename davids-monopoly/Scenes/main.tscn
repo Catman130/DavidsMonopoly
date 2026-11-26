@@ -27,6 +27,11 @@ position = Vector2(354, 343)
 scale = Vector2(0.18636067, 0.18636067)
 texture = ExtResource("1_jjgbg")
 
+[node name="ReferencePositions" type="Node" parent="Board" unique_id=656171902]
+
+[node name="BottomLeftCorner" type="Node2D" parent="Board/ReferencePositions" unique_id=2092198711]
+position = Vector2(602, 587)
+
 [node name="RollButton" type="Button" parent="." unique_id=1049704973]
 offset_left = 266.0
 offset_top = 29.0

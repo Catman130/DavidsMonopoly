@@ -4,6 +4,7 @@ extends Node
 @onready var roll_controller = $"/root/Game/RollController"
 @onready var roll_button = $"/root/Game/RollButton"
 @onready var game_manager = $"/root/Game"
+@onready var board = $"/root/Game/Board"
 
 signal state_changed(state)
 signal player_changed(player)
@@ -15,7 +16,9 @@ var current_state : TurnState.State
 var landing_tile : TileData
 #var landing_property : PropertyData
 
+
 func start_game():
+	board.connect("token_done_moving", end_move_player)
 	change_state(TurnState.State.START_TURN)
 
 
@@ -54,7 +57,7 @@ func change_state(new_state : TurnState.State):
 
 func enter_start_turn():
 
-	var player = game_manager.current_player()
+	var player = game_manager.get_current_player()
 
 	player_changed.emit(player)
 
@@ -62,13 +65,9 @@ func enter_start_turn():
 	print("----- TURN START -----")
 	print(player.player_name)
 
-	change_state(TurnState.State.ROLL_DICE)
-
+	roll_button.disabled = false
 
 func enter_roll_dice():
-
-	roll_button.disabled = false
-	print("Waiting for player to roll")
 	roll_dice()
 
 func roll_dice():
@@ -80,30 +79,38 @@ func roll_dice():
 	roll_controller.roll_dice()
 
 func enter_roll_dice_animation_done():
+	# TEST PART OF FUNCTION
 	change_state(TurnState.State.MOVE_PLAYER)
 
 func enter_move_player():
 	var roll_total: int = roll_controller._get_total_roll_number()
 	print("Roll total: " + str(roll_total))
+	
+	var player = game_manager.get_current_player()
+	var oldPostion = player.position
+	
+	board.move_player(player.id, oldPostion, roll_total)
+	player.change_position(roll_total)
+	
+	
+	
+	#if player.board_position >= game_manager.board.size():
+		#player.board_position -= game_manager.board.size()
+		#player.money += 200
 
-	var player = game_manager.current_player()
-
-	player.board_position += roll_total
-
-	if player.board_position >= game_manager.board.size():
-		player.board_position -= game_manager.board.size()
-		player.money += 200
-
-		print("Passed GO")
+		#print("Passed GO")
 
 	#landing_tile =
 		#game_manager.board[player.board_position]
 
-	print(
-		"Landed on: ",
-		landing_tile.tile_name
-	)
-	change_state(TurnState.State.RESOLVE_TILE)
+	#print(
+		#"Landed on: ",
+		#landing_tile.tile_name
+	#)
+	#change_state(TurnState.State.RESOLVE_TILE)
+
+func end_move_player():
+	change_state(TurnState.State.START_TURN)
 
 #func enter_resolve_tile():
 

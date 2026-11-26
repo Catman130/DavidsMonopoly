@@ -3,27 +3,42 @@ extends Node2D
 
 signal token_done_moving
 
-const MOVE_DURATION := 1.0
+@onready var bottom_right_corner_ref = $ReferencePositions/BottomLeftCorner
 
 @export var token_scene: PackedScene = preload("res://Scenes/PlayerToken.tscn")
-
 @export var board_size: int = 36
 @export var player_tokens: Array[Node2D]
 
-var elapsed_time := 0.0
+const SQUARES_PER_SIDE: int = 9
+const TOTAL_SQUARES: int = SQUARES_PER_SIDE * 4
+const SPACE_BETWEEN_SQUARES: float = 55.0
+
+const CORNERS: Array[Vector2] = [Vector2(0, 0), Vector2(-1, 0), Vector2(-1, -1), Vector2(0, -1)]
+const DIRS: Array[Vector2] = [Vector2.LEFT, Vector2.UP, Vector2.RIGHT, Vector2.DOWN]
 
 func add_player_token(player_id: int, token_id: int):
 	var new_token: PlayerToken = token_scene.instantiate() as PlayerToken
 	add_child(new_token)
-	new_token.setup(token_id, Vector2(50,50))
+	new_token.setup(token_id, bottom_right_corner_ref.global_position)
 	player_tokens.append(new_token)
+	#move_player(player_id, 0, 5)
 	
-func move_player(player_id: int, start_position: int, end_position: int) -> void:
-	#position = (position + spaces) % board_size
+	player_tokens[player_id].connect("movement_finished", DoneMoving)
+	
+func move_player(player_id: int, start_position: int, squares_to_move: int) -> void:
 	var placesToMove: Array[Vector2]
-	for i in range(start_position, end_position):
-		print("Need to get actual board positions")
-		#placesToMove.append(Vector2(start_position + (10 * i), 200))
+	for i in range(start_position, start_position + squares_to_move):
+		placesToMove.append(get_board_position(i))
+	player_tokens[player_id].animate_to_positions(placesToMove)
+
+func get_board_position(position_number: int) -> Vector2:
+	position_number = posmod(position_number + 1, TOTAL_SQUARES)
+	
+	var side: int = position_number / SQUARES_PER_SIDE
+	var step: int = position_number % SQUARES_PER_SIDE
+	var grid_offset: Vector2 = (CORNERS[side] * SQUARES_PER_SIDE) + (DIRS[side] * step)
+	
+	return bottom_right_corner_ref.global_position + (grid_offset * SPACE_BETWEEN_SQUARES)
 
 func DoneMoving():
-	print("Done")
+	token_done_moving.emit()
