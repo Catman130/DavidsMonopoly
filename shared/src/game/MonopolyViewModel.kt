@@ -27,6 +27,7 @@ class MonopolyViewModel(
     val uiState: StateFlow<GameUiState> = _uiState.asStateFlow()
 
     private var activeTurnJob: Job? = null
+    private var blackjackAnimationJob: Job? = null
 
     fun refreshSaveSlots() {
         val summaries = loadAllSlotSummaries()
@@ -35,6 +36,7 @@ class MonopolyViewModel(
 
     fun startNewGame(configs: List<PlayerSetupConfig>) {
         activeTurnJob?.cancel()
+        blackjackAnimationJob?.cancel()
         val initial = engine.createNewGame(configs).copy(
             activeSaveSlotId = null,
             saveSlots = loadAllSlotSummaries(),
@@ -58,6 +60,7 @@ class MonopolyViewModel(
         val raw = saveStorage.loadSlot(slotId) ?: return false
         val snapshot = SaveGameCodec.decode(raw) ?: return false
         activeTurnJob?.cancel()
+        blackjackAnimationJob?.cancel()
         val restored = engine.restoreSnapshot(snapshot).copy(
             saveSlots = loadAllSlotSummaries(),
         )
@@ -88,6 +91,7 @@ class MonopolyViewModel(
 
     fun returnToSetup() {
         activeTurnJob?.cancel()
+        blackjackAnimationJob?.cancel()
         _uiState.value = GameUiState(saveSlots = loadAllSlotSummaries())
     }
 
@@ -155,35 +159,249 @@ class MonopolyViewModel(
     fun onStartBlackjackHand(betAmount: Int) {
         val state = _uiState.value
         val player = state.currentPlayer ?: return
-        _uiState.value = engine.startBlackjackRound(state, player.id, betAmount)
+        val session = state.activeBlackjackSession ?: return
+        if (session.phase != BlackjackPhase.BETTING || session.isAnimating) return
+
+        val dealtState = engine.startBlackjackRound(
+            state = state,
+            playerId = player.id,
+            betAmount = betAmount,
+            settleImmediately = false,
+        )
+        val dealtSession = dealtState.activeBlackjackSession ?: return
+        if (dealtSession.phase == BlackjackPhase.BETTING) return
+
+        val initialCardsToFlip = buildList {
+            dealtSession.hands.firstOrNull()?.cards?.let { addAll(it) }
+            dealtSession.dealerCards.firstOrNull()?.let { add(it) }
+        }
+        _uiState.value = dealtState.copy(
+            activeBlackjackSession = dealtSession.copy(
+                revealedCards = emptySet(),
+                visibleDealerCardCount = dealtSession.dealerCards.size.coerceAtMost(2),
+                isAnimating = true,
+                isSettled = false,
+            ),
+        )
+
+        blackjackAnimationJob?.cancel()
+        blackjackAnimationJob = viewModelScope.launch {
+            delay(CARD_BACK_PAUSE_MS)
+            updateBlackjackSession { s ->
+                s.copy(revealedCards = s.revealedCards + initialCardsToFlip)
+            }
+            delay(CARD_FLIP_ANIM_MS)
+            if (dealtSession.phase == BlackjackPhase.RESOLVED) {
+                animateDealerRevealAndSettle(player.id)
+            } else {
+                updateBlackjackSession { s -> s.copy(isAnimating = false) }
+            }
+        }
     }
 
     fun onBlackjackHit() {
         val state = _uiState.value
         val player = state.currentPlayer ?: return
-        _uiState.value = engine.blackjackHit(state, player.id)
+        val session = state.activeBlackjackSession ?: return
+        if (session.phase != BlackjackPhase.PLAYER_TURN || session.isAnimating) return
+
+        val prevRevealed = session.revealedCards
+        val prevHandIndex = session.activeHandIndex
+        val nextState = engine.blackjackHit(state, player.id, settleImmediately = false)
+        val nextSession = nextState.activeBlackjackSession ?: return
+        val drawnCard = nextSession.hands.getOrNull(prevHandIndex)?.cards?.lastOrNull() ?: return
+
+        _uiState.value = nextState.copy(
+            activeBlackjackSession = nextSession.copy(
+                activeHandIndex = prevHandIndex,
+                revealedCards = prevRevealed,
+                visibleDealerCardCount = nextSession.dealerCards.size.coerceAtMost(2),
+                isAnimating = true,
+                isSettled = false,
+            ),
+        )
+
+        blackjackAnimationJob?.cancel()
+        blackjackAnimationJob = viewModelScope.launch {
+            animatePlayerCardsThenContinue(
+                playerId = player.id,
+                cardsToReveal = listOf(drawnCard),
+                targetHandIndex = nextSession.activeHandIndex,
+                shouldResolveDealer = nextSession.phase == BlackjackPhase.RESOLVED,
+            )
+        }
     }
 
     fun onBlackjackStand() {
         val state = _uiState.value
         val player = state.currentPlayer ?: return
-        _uiState.value = engine.blackjackStand(state, player.id)
+        val session = state.activeBlackjackSession ?: return
+        if (session.phase != BlackjackPhase.PLAYER_TURN || session.isAnimating) return
+
+        val prevRevealed = session.revealedCards
+        val nextState = engine.blackjackStand(state, player.id, settleImmediately = false)
+        val nextSession = nextState.activeBlackjackSession ?: return
+
+        if (nextSession.phase == BlackjackPhase.PLAYER_TURN) {
+            _uiState.value = nextState.copy(
+                activeBlackjackSession = nextSession.copy(
+                    revealedCards = prevRevealed,
+                    visibleDealerCardCount = nextSession.dealerCards.size.coerceAtMost(2),
+                    isAnimating = false,
+                    isSettled = false,
+                ),
+            )
+            return
+        }
+
+        _uiState.value = nextState.copy(
+            activeBlackjackSession = nextSession.copy(
+                revealedCards = prevRevealed,
+                visibleDealerCardCount = nextSession.dealerCards.size.coerceAtMost(2),
+                isAnimating = true,
+                isSettled = false,
+            ),
+        )
+
+        blackjackAnimationJob?.cancel()
+        blackjackAnimationJob = viewModelScope.launch {
+            animateDealerRevealAndSettle(player.id)
+        }
     }
 
     fun onBlackjackDoubleDown() {
         val state = _uiState.value
         val player = state.currentPlayer ?: return
-        _uiState.value = engine.blackjackDoubleDown(state, player.id)
+        val session = state.activeBlackjackSession ?: return
+        if (session.phase != BlackjackPhase.PLAYER_TURN || session.isAnimating) return
+
+        val prevRevealed = session.revealedCards
+        val prevHandIndex = session.activeHandIndex
+        val nextState = engine.blackjackDoubleDown(state, player.id, settleImmediately = false)
+        if (nextState === state) return
+        val nextSession = nextState.activeBlackjackSession ?: return
+        val drawnCard = nextSession.hands.getOrNull(prevHandIndex)?.cards?.lastOrNull() ?: return
+
+        _uiState.value = nextState.copy(
+            activeBlackjackSession = nextSession.copy(
+                activeHandIndex = prevHandIndex,
+                revealedCards = prevRevealed,
+                visibleDealerCardCount = nextSession.dealerCards.size.coerceAtMost(2),
+                isAnimating = true,
+                isSettled = false,
+            ),
+        )
+
+        blackjackAnimationJob?.cancel()
+        blackjackAnimationJob = viewModelScope.launch {
+            animatePlayerCardsThenContinue(
+                playerId = player.id,
+                cardsToReveal = listOf(drawnCard),
+                targetHandIndex = nextSession.activeHandIndex,
+                shouldResolveDealer = nextSession.phase == BlackjackPhase.RESOLVED,
+            )
+        }
     }
 
     fun onBlackjackSplit() {
         val state = _uiState.value
         val player = state.currentPlayer ?: return
-        _uiState.value = engine.blackjackSplit(state, player.id)
+        val session = state.activeBlackjackSession ?: return
+        if (session.phase != BlackjackPhase.PLAYER_TURN || session.isAnimating) return
+
+        val prevRevealed = session.revealedCards
+        val prevHandIndex = session.activeHandIndex
+        val nextState = engine.blackjackSplit(state, player.id, settleImmediately = false)
+        if (nextState === state) return
+        val nextSession = nextState.activeBlackjackSession ?: return
+        val newCards = listOfNotNull(
+            nextSession.hands.getOrNull(prevHandIndex)?.cards?.lastOrNull(),
+            nextSession.hands.getOrNull(prevHandIndex + 1)?.cards?.lastOrNull(),
+        )
+
+        _uiState.value = nextState.copy(
+            activeBlackjackSession = nextSession.copy(
+                activeHandIndex = prevHandIndex,
+                revealedCards = prevRevealed,
+                visibleDealerCardCount = nextSession.dealerCards.size.coerceAtMost(2),
+                isAnimating = true,
+                isSettled = false,
+            ),
+        )
+
+        blackjackAnimationJob?.cancel()
+        blackjackAnimationJob = viewModelScope.launch {
+            animatePlayerCardsThenContinue(
+                playerId = player.id,
+                cardsToReveal = newCards,
+                targetHandIndex = nextSession.activeHandIndex,
+                shouldResolveDealer = nextSession.phase == BlackjackPhase.RESOLVED,
+            )
+        }
     }
 
     fun onCloseBlackjack() {
+        val session = _uiState.value.activeBlackjackSession ?: return
+        if (!session.canDismiss) return
+        blackjackAnimationJob?.cancel()
         _uiState.value = engine.closeBlackjack(_uiState.value)
+    }
+
+    private suspend fun animatePlayerCardsThenContinue(
+        playerId: Int,
+        cardsToReveal: List<PlayingCard>,
+        targetHandIndex: Int,
+        shouldResolveDealer: Boolean,
+    ) {
+        delay(CARD_BACK_PAUSE_MS)
+        updateBlackjackSession { s ->
+            s.copy(revealedCards = s.revealedCards + cardsToReveal)
+        }
+        delay(CARD_FLIP_ANIM_MS)
+        updateBlackjackSession { s ->
+            s.copy(activeHandIndex = targetHandIndex)
+        }
+        if (shouldResolveDealer) {
+            animateDealerRevealAndSettle(playerId)
+        } else {
+            updateBlackjackSession { s -> s.copy(isAnimating = false) }
+        }
+    }
+
+    private suspend fun animateDealerRevealAndSettle(playerId: Int) {
+        val currentSession = _uiState.value.activeBlackjackSession ?: return
+        val dealerCards = currentSession.dealerCards
+
+        // Flip dealer's face-down hole card first
+        if (dealerCards.size >= 2 && dealerCards[1] !in currentSession.revealedCards) {
+            delay(CARD_BACK_PAUSE_MS)
+            updateBlackjackSession { s ->
+                s.copy(revealedCards = s.revealedCards + dealerCards[1])
+            }
+            delay(CARD_FLIP_ANIM_MS)
+        }
+
+        // Deal and flip each subsequent dealer hit card one by one
+        for (idx in 2 until dealerCards.size) {
+            val nextCard = dealerCards[idx]
+            updateBlackjackSession { s ->
+                s.copy(visibleDealerCardCount = idx + 1)
+            }
+            delay(CARD_BACK_PAUSE_MS)
+            updateBlackjackSession { s ->
+                s.copy(revealedCards = s.revealedCards + nextCard)
+            }
+            delay(CARD_FLIP_ANIM_MS)
+        }
+
+        _uiState.value = engine.settleBlackjackIfResolved(_uiState.value, playerId)
+    }
+
+    private fun updateBlackjackSession(transform: (BlackjackSession) -> BlackjackSession) {
+        _uiState.update { state ->
+            val current = state.activeBlackjackSession ?: return@update state
+            state.copy(activeBlackjackSession = transform(current))
+        }
     }
 
     fun onBuyOfferedProperty() {
@@ -477,8 +695,10 @@ class MonopolyViewModel(
     companion object {
         const val STEP_DELAY_MS = 320L
         const val PRE_MOVE_LOCK_DELAY_MS = 220L
+        const val CARD_BACK_PAUSE_MS = 1500L
+        const val CARD_FLIP_ANIM_MS = 480L
         private const val AI_THINK_DELAY_MS = 550L
         private const val AI_ACTION_DELAY_MS = 500L
-        private const val AI_CARD_READ_DELAY_MS = 1100L
+        private const val AI_CARD_READ_DELAY_MS = CARD_BACK_PAUSE_MS + CARD_FLIP_ANIM_MS + 1100L
     }
 }

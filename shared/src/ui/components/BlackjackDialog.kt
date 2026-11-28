@@ -1,5 +1,8 @@
 package com.example.davidsmonopoly.ui.components
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -9,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -30,6 +34,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -37,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -49,9 +55,12 @@ import com.example.davidsmonopoly.game.BlackjackHand
 import com.example.davidsmonopoly.game.BlackjackHandOutcome
 import com.example.davidsmonopoly.game.BlackjackPhase
 import com.example.davidsmonopoly.game.BlackjackSession
+import com.example.davidsmonopoly.game.MonopolyViewModel
 import com.example.davidsmonopoly.game.PlayingCard
 import com.example.davidsmonopoly.model.Player
 import com.example.davidsmonopoly.ui.theme.NebulaColors
+import kotlin.math.PI
+import kotlin.math.sin
 
 @Composable
 fun BlackjackDialog(
@@ -64,7 +73,7 @@ fun BlackjackDialog(
     onSplit: () -> Unit,
     onClose: () -> Unit,
 ) {
-    val canDismiss = session.phase != BlackjackPhase.PLAYER_TURN
+    val canDismiss = session.canDismiss
 
     Dialog(
         onDismissRequest = { if (canDismiss) onClose() },
@@ -318,6 +327,21 @@ private fun BlackjackTableContent(
     onSplit: () -> Unit,
     onClose: () -> Unit,
 ) {
+    val showFinalResults = session.phase == BlackjackPhase.RESOLVED && session.isSettled && !session.isAnimating
+    val displayedDealerCards = session.dealerCards.take(session.visibleDealerCardCount)
+    val revealedDealerCards = displayedDealerCards.filter { it in session.revealedCards }
+    val hasHiddenDealerCard = displayedDealerCards.any { it !in session.revealedCards }
+    val dealerEval = if (revealedDealerCards.isNotEmpty()) {
+        BlackjackEngine.evaluateHand(revealedDealerCards)
+    } else {
+        null
+    }
+    val dealerScoreLabel = when {
+        dealerEval == null -> "?"
+        hasHiddenDealerCard -> "${dealerEval.total} + ?"
+        else -> dealerEval.displayLabel
+    }
+
     // Dealer area
     Surface(
         color = Color(0xFF0A1426),
@@ -341,12 +365,8 @@ private fun BlackjackTableContent(
                     letterSpacing = 1.sp,
                 )
                 ScorePill(
-                    text = if (session.dealerHoleCardHidden) {
-                        "${session.dealerVisibleEvaluation.total} + ?"
-                    } else {
-                        session.dealerVisibleEvaluation.displayLabel
-                    },
-                    accent = if (!session.dealerHoleCardHidden && session.dealerVisibleEvaluation.total > 21) {
+                    text = dealerScoreLabel,
+                    accent = if (!hasHiddenDealerCard && (dealerEval?.total ?: 0) > 21) {
                         NebulaColors.SafeEmerald
                     } else {
                         NebulaColors.TextSecondary
@@ -357,9 +377,13 @@ private fun BlackjackTableContent(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                session.dealerCards.forEachIndexed { idx, card ->
-                    val faceDown = idx == 1 && session.dealerHoleCardHidden
-                    PlayingCardView(card = card, faceDown = faceDown)
+                for (card in displayedDealerCards) {
+                    key(card) {
+                        PlayingCardView(
+                            card = card,
+                            faceDown = card !in session.revealedCards,
+                        )
+                    }
                 }
             }
         }
@@ -368,45 +392,75 @@ private fun BlackjackTableContent(
     // Player hands area (supports 1 to 4 split hands cleanly)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         session.hands.forEachIndexed { idx, hand ->
-            val isActive = session.phase == BlackjackPhase.PLAYER_TURN && idx == session.activeHandIndex
+            val isActive = !showFinalResults && idx == session.activeHandIndex
             PlayerHandCardTray(
                 handIndex = idx,
                 totalHands = session.hands.size,
                 hand = hand,
+                revealedCards = session.revealedCards,
+                showFinalOutcomes = showFinalResults,
                 isActive = isActive,
             )
         }
     }
 
-    if (session.phase == BlackjackPhase.PLAYER_TURN) {
+    if (!showFinalResults) {
+        val controlsEnabled = session.phase == BlackjackPhase.PLAYER_TURN && !session.isAnimating
         val activeHand = session.activeHand
-        val canDouble = session.canDoubleActiveHand(availableCash)
-        val canSplit = session.canSplitActiveHand(availableCash)
+        val canDouble = controlsEnabled && session.canDoubleActiveHand(availableCash)
+        val canSplit = controlsEnabled && session.canSplitActiveHand(availableCash)
         val extraCost = activeHand?.wager ?: 0
 
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (session.isAnimating) {
+                Surface(
+                    color = NebulaColors.AnomalyViolet.copy(alpha = 0.14f),
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, NebulaColors.AnomalyViolet.copy(alpha = 0.55f)),
+                ) {
+                    Text(
+                        text = if (session.phase == BlackjackPhase.RESOLVED) {
+                            "Dealer revealing card..."
+                        } else {
+                            "Revealing cards..."
+                        },
+                        color = NebulaColors.AnomalyViolet,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                    )
+                }
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Button(
                     onClick = onHit,
+                    enabled = controlsEnabled,
                     modifier = Modifier.weight(1f).height(44.dp),
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = NebulaColors.CyanGlow,
                         contentColor = Color(0xFF041422),
+                        disabledContainerColor = NebulaColors.SpaceSurfaceHigh,
+                        disabledContentColor = NebulaColors.TextMuted,
                     ),
                 ) {
                     Text("Hit", fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
                 }
                 Button(
                     onClick = onStand,
+                    enabled = controlsEnabled,
                     modifier = Modifier.weight(1f).height(44.dp),
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = NebulaColors.SafeEmerald,
                         contentColor = Color(0xFF032117),
+                        disabledContainerColor = NebulaColors.SpaceSurfaceHigh,
+                        disabledContentColor = NebulaColors.TextMuted,
                     ),
                 ) {
                     Text("Stand", fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
@@ -508,9 +562,28 @@ private fun PlayerHandCardTray(
     handIndex: Int,
     totalHands: Int,
     hand: BlackjackHand,
+    revealedCards: Set<PlayingCard>,
+    showFinalOutcomes: Boolean,
     isActive: Boolean,
 ) {
-    val outcomeColor = when (hand.outcome) {
+    val revealedHandCards = hand.cards.filter { it in revealedCards }
+    val hasHiddenCard = hand.cards.any { it !in revealedCards }
+    val revealedEval = if (revealedHandCards.isNotEmpty()) {
+        BlackjackEngine.evaluateHand(revealedHandCards)
+    } else {
+        null
+    }
+    val scoreLabel = when {
+        revealedEval == null -> "?"
+        hasHiddenCard -> "${revealedEval.total} + ?"
+        else -> revealedEval.displayLabel
+    }
+    val visibleOutcome = when {
+        showFinalOutcomes -> hand.outcome
+        hand.outcome == BlackjackHandOutcome.BUST && !hasHiddenCard -> BlackjackHandOutcome.BUST
+        else -> null
+    }
+    val outcomeColor = when (visibleOutcome) {
         BlackjackHandOutcome.BLACKJACK -> NebulaColors.GoldUpgrade
         BlackjackHandOutcome.WIN -> NebulaColors.SafeEmerald
         BlackjackHandOutcome.PUSH -> NebulaColors.CyanGlow
@@ -558,12 +631,16 @@ private fun PlayerHandCardTray(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    hand.outcome?.let { out ->
+                    visibleOutcome?.let { out ->
                         ScorePill(text = out.label, accent = outcomeColor)
                     }
                     ScorePill(
-                        text = hand.evaluation.displayLabel,
-                        accent = if (hand.isBust) NebulaColors.AlertRose else NebulaColors.CyanGlow,
+                        text = scoreLabel,
+                        accent = if (!hasHiddenCard && (revealedEval?.total ?: 0) > 21) {
+                            NebulaColors.AlertRose
+                        } else {
+                            NebulaColors.CyanGlow
+                        },
                     )
                 }
             }
@@ -573,7 +650,12 @@ private fun PlayerHandCardTray(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 for (card in hand.cards) {
-                    PlayingCardView(card = card, faceDown = false)
+                    key(card) {
+                        PlayingCardView(
+                            card = card,
+                            faceDown = card !in revealedCards,
+                        )
+                    }
                 }
             }
         }
@@ -585,62 +667,96 @@ private fun PlayingCardView(
     card: PlayingCard,
     faceDown: Boolean,
 ) {
-    if (faceDown) {
-        Surface(
-            modifier = Modifier.size(width = 56.dp, height = 78.dp),
-            shape = RoundedCornerShape(9.dp),
-            border = BorderStroke(1.5.dp, NebulaColors.AnomalyViolet),
-            color = Color(0xFF1A163B),
-        ) {
-            Box(
-                modifier = Modifier
-                    .background(
-                        Brush.linearGradient(
-                            colors = listOf(Color(0xFF23194D), Color(0xFF0E1B38)),
-                        ),
-                    )
-                    .padding(6.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = "✦",
-                    color = NebulaColors.AnomalyViolet,
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
-        }
-        return
-    }
+    val rotation by animateFloatAsState(
+        targetValue = if (faceDown) 0f else 180f,
+        animationSpec = tween(
+            durationMillis = MonopolyViewModel.CARD_FLIP_ANIM_MS.toInt(),
+            easing = FastOutSlowInEasing,
+        ),
+        label = "playingCardFlip",
+    )
+    val flipLiftScale = 1f + 0.08f * sin(rotation * PI / 180.0).toFloat()
+    val showingBack = rotation <= 90f
 
-    val suitColor = if (card.suit.isRed) Color(0xFFE11D48) else Color(0xFF0F172A)
-    Surface(
-        modifier = Modifier.size(width = 56.dp, height = 78.dp),
-        shape = RoundedCornerShape(9.dp),
-        border = BorderStroke(1.5.dp, NebulaColors.CyanGlow.copy(alpha = 0.7f)),
-        color = Color(0xFFF8FAFC),
-        shadowElevation = 3.dp,
+    Box(
+        modifier = Modifier
+            .size(width = 56.dp, height = 78.dp)
+            .graphicsLayer {
+                rotationY = rotation
+                scaleX = flipLiftScale
+                scaleY = flipLiftScale
+                cameraDistance = 12f * density
+            },
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 5.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(
-                text = card.rank.label,
-                color = suitColor,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Black,
-                lineHeight = 14.sp,
-            )
-            Text(
-                text = card.suit.symbol,
-                color = suitColor,
-                fontSize = 22.sp,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(2.dp))
+        if (showingBack) {
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                shape = RoundedCornerShape(9.dp),
+                border = BorderStroke(1.5.dp, NebulaColors.AnomalyViolet),
+                color = Color(0xFF1A163B),
+                shadowElevation = 3.dp,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.linearGradient(
+                                colors = listOf(Color(0xFF281C59), Color(0xFF0E1B38)),
+                            ),
+                        )
+                        .padding(4.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Surface(
+                        modifier = Modifier.fillMaxSize(),
+                        shape = RoundedCornerShape(6.dp),
+                        color = Color.Transparent,
+                        border = BorderStroke(1.dp, NebulaColors.AnomalyViolet.copy(alpha = 0.45f)),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = "✦",
+                                color = NebulaColors.AnomalyViolet,
+                                fontSize = 24.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                }
+            }
+        } else {
+            val suitColor = if (card.suit.isRed) Color(0xFFE11D48) else Color(0xFF0F172A)
+            Surface(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { rotationY = 180f },
+                shape = RoundedCornerShape(9.dp),
+                border = BorderStroke(1.5.dp, NebulaColors.CyanGlow.copy(alpha = 0.7f)),
+                color = Color(0xFFF8FAFC),
+                shadowElevation = 3.dp,
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 5.dp),
+                    verticalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = card.rank.label,
+                        color = suitColor,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Black,
+                        lineHeight = 14.sp,
+                    )
+                    Text(
+                        text = card.suit.symbol,
+                        color = suitColor,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(2.dp))
+                }
+            }
         }
     }
 }

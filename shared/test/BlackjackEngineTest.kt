@@ -207,4 +207,85 @@ class BlackjackEngineTest {
         assertEquals(200, resolved.totalPayout)
         assertEquals(startCash + 50, state.players[0].cash)
     }
+
+    @Test
+    fun deferredSettlementWithholdsPayoutUntilFlipCompletesAndIsIdempotent() {
+        val engine = MonopolyGameEngine(Random(5))
+        var state = engine.createNewGame(twoPlayerConfigs())
+        val startCash = state.players[0].cash
+
+        // Player gets Natural Blackjack (Ace + King) vs Dealer 18 (10 + 8)
+        val deck = listOf(
+            card(CardRank.ACE, CardSuit.SPADES),
+            card(CardRank.TEN, CardSuit.CLUBS),
+            card(CardRank.KING, CardSuit.HEARTS),
+            card(CardRank.EIGHT, CardSuit.DIAMONDS),
+        )
+
+        state = engine.openBlackjack(state, playerId = 0)
+        state = engine.startBlackjackRound(
+            state = state,
+            playerId = 0,
+            betAmount = 100,
+            customDeck = deck,
+            settleImmediately = false,
+        )
+
+        // Bet is deducted, but payout is NOT credited yet and dialog cannot be dismissed before settlement
+        val unsettled = assertNotNull(state.activeBlackjackSession)
+        assertEquals(BlackjackPhase.RESOLVED, unsettled.phase)
+        assertFalse(unsettled.isSettled)
+        assertFalse(unsettled.canDismiss)
+        assertEquals(startCash - 100, state.players[0].cash)
+        assertNotNull(engine.closeBlackjack(state).activeBlackjackSession)
+
+        // Once card flips finish, settleBlackjackIfResolved credits ₵250 payout (+₵150 net)
+        state = engine.settleBlackjackIfResolved(state, playerId = 0)
+        val settled = assertNotNull(state.activeBlackjackSession)
+        assertTrue(settled.isSettled)
+        assertTrue(settled.canDismiss)
+        assertFalse(settled.isAnimating)
+        assertEquals(startCash + 150, state.players[0].cash)
+        assertEquals(4, settled.revealedCards.size)
+        assertEquals(2, settled.visibleDealerCardCount)
+
+        // Calling settleBlackjackIfResolved again is a no-op (no double payout)
+        val doubleSettled = engine.settleBlackjackIfResolved(state, playerId = 0)
+        assertEquals(startCash + 150, doubleSettled.players[0].cash)
+    }
+
+    @Test
+    fun animatingSessionBlocksActionsUntilRevealFinishes() {
+        val engine = MonopolyGameEngine(Random(6))
+        var state = engine.createNewGame(twoPlayerConfigs())
+
+        val deck = listOf(
+            card(CardRank.EIGHT, CardSuit.SPADES),
+            card(CardRank.NINE, CardSuit.CLUBS),
+            card(CardRank.EIGHT, CardSuit.HEARTS),
+            card(CardRank.SEVEN, CardSuit.DIAMONDS),
+            card(CardRank.FIVE, CardSuit.SPADES),
+            card(CardRank.SIX, CardSuit.CLUBS),
+        )
+
+        state = engine.openBlackjack(state, playerId = 0)
+        state = engine.startBlackjackRound(state, playerId = 0, betAmount = 50, customDeck = deck, settleImmediately = false)
+
+        // Simulate face-down pause while isAnimating = true
+        val animatingState = state.copy(
+            activeBlackjackSession = state.activeBlackjackSession!!.copy(
+                revealedCards = emptySet(),
+                isAnimating = true,
+            ),
+        )
+        val animatingSession = animatingState.activeBlackjackSession!!
+        assertFalse(animatingSession.canDoubleActiveHand(animatingState.players[0].cash))
+        assertFalse(animatingSession.canSplitActiveHand(animatingState.players[0].cash))
+        assertFalse(animatingSession.canDismiss)
+        assertEquals(animatingState, engine.blackjackHit(animatingState, playerId = 0, settleImmediately = false))
+        assertEquals(animatingState, engine.blackjackStand(animatingState, playerId = 0, settleImmediately = false))
+        assertEquals(animatingState, engine.blackjackDoubleDown(animatingState, playerId = 0, settleImmediately = false))
+        assertEquals(animatingState, engine.blackjackSplit(animatingState, playerId = 0, settleImmediately = false))
+        assertEquals(animatingState, engine.closeBlackjack(animatingState))
+    }
 }

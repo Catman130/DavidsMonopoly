@@ -94,6 +94,10 @@ data class BlackjackSession(
     val totalWagered: Int = 0,
     val totalPayout: Int = 0,
     val summaryText: String = "",
+    val revealedCards: Set<PlayingCard> = emptySet(),
+    val visibleDealerCardCount: Int = dealerCards.size,
+    val isAnimating: Boolean = false,
+    val isSettled: Boolean = false,
 ) {
     val activeHand: BlackjackHand?
         get() = hands.getOrNull(activeHandIndex)
@@ -111,14 +115,17 @@ data class BlackjackSession(
     val netProfit: Int
         get() = totalPayout - totalWagered
 
+    val canDismiss: Boolean
+        get() = phase == BlackjackPhase.BETTING || (phase == BlackjackPhase.RESOLVED && isSettled && !isAnimating)
+
     fun canDoubleActiveHand(availableCash: Int): Boolean {
-        if (phase != BlackjackPhase.PLAYER_TURN) return false
+        if (phase != BlackjackPhase.PLAYER_TURN || isAnimating) return false
         val hand = activeHand ?: return false
         return hand.cards.size == 2 && !hand.isDoubled && availableCash >= hand.wager
     }
 
     fun canSplitActiveHand(availableCash: Int): Boolean {
-        if (phase != BlackjackPhase.PLAYER_TURN) return false
+        if (phase != BlackjackPhase.PLAYER_TURN || isAnimating) return false
         if (hands.size >= BlackjackEngine.MAX_SPLIT_HANDS) return false
         val hand = activeHand ?: return false
         return hand.canSplitPair && availableCash >= hand.wager
@@ -197,6 +204,8 @@ object BlackjackEngine {
             dealerCards = dealerCards,
             remainingDeck = shoe.toList(),
             totalWagered = betAmount,
+            revealedCards = setOf(p1, p2, d1),
+            visibleDealerCardCount = dealerCards.size,
         )
 
         if (playerNatural || dealerNatural) {
@@ -215,6 +224,8 @@ object BlackjackEngine {
                 hands = listOf(resolvedHand),
                 totalPayout = payout,
                 summaryText = buildSummaryText(listOf(resolvedHand), betAmount, payout),
+                revealedCards = setOf(p1, p2, d1, d2),
+                visibleDealerCardCount = dealerCards.size,
             )
         }
 
@@ -242,6 +253,7 @@ object BlackjackEngine {
         val nextSession = session.copy(
             hands = updatedHands,
             remainingDeck = deck.toList(),
+            revealedCards = session.revealedCards + drawn,
         )
         return BlackjackStepResult(
             session = if (finishedHand) advanceHandOrResolve(nextSession) else nextSession,
@@ -283,6 +295,7 @@ object BlackjackEngine {
             hands = updatedHands,
             remainingDeck = deck.toList(),
             totalWagered = session.totalWagered + extraWager,
+            revealedCards = session.revealedCards + drawn,
         )
         return BlackjackStepResult(
             session = advanceHandOrResolve(nextSession),
@@ -335,6 +348,7 @@ object BlackjackEngine {
             hands = newHands,
             remainingDeck = deck.toList(),
             totalWagered = session.totalWagered + extraWager,
+            revealedCards = session.revealedCards + draw1 + draw2,
         )
         val resolvedOrActive = if (hand1Done) {
             advanceHandOrResolve(nextSession)
@@ -391,6 +405,8 @@ object BlackjackEngine {
             remainingDeck = deck.toList(),
             totalPayout = totalPayout,
             summaryText = buildSummaryText(settledHands, session.totalWagered, totalPayout),
+            revealedCards = (settledHands.flatMap { it.cards } + dealerCards).toSet(),
+            visibleDealerCardCount = dealerCards.size,
         )
     }
 

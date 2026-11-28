@@ -1,6 +1,9 @@
 package com.example.davidsmonopoly.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
@@ -35,13 +38,16 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -49,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.example.davidsmonopoly.data.BoardCatalog
+import com.example.davidsmonopoly.game.MonopolyViewModel
 import com.example.davidsmonopoly.model.BoardTile
 import com.example.davidsmonopoly.model.EventCard
 import com.example.davidsmonopoly.model.EventDeckType
@@ -68,7 +75,10 @@ import com.example.davidsmonopoly.ui.components.PropertyIconArtwork
 import com.example.davidsmonopoly.ui.components.QuantumDieView
 import com.example.davidsmonopoly.ui.components.SafeAreaShieldIcon
 import com.example.davidsmonopoly.ui.theme.NebulaColors
+import kotlinx.coroutines.delay
+import kotlin.math.PI
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 @Composable
 fun GameScreen(
@@ -229,6 +239,7 @@ fun GameScreen(
         EventCardDialog(
             card = activeCard,
             player = currentPlayer,
+            turnNumber = state.turnNumber,
             isAiTurn = currentPlayer.isAi,
             onContinue = onConfirmEventCard,
         )
@@ -1153,6 +1164,7 @@ private fun TestScenariosDialog(
 private fun EventCardDialog(
     card: EventCard,
     player: Player,
+    turnNumber: Int,
     isAiTurn: Boolean,
     onContinue: () -> Unit,
 ) {
@@ -1160,55 +1172,154 @@ private fun EventCardDialog(
         EventDeckType.SIGNAL -> NebulaColors.SignalBlue
         EventDeckType.ANOMALY -> NebulaColors.AnomalyViolet
     }
+    val backGradient = when (card.deckType) {
+        EventDeckType.SIGNAL -> listOf(Color(0xFF0E254D), Color(0xFF09132B))
+        EventDeckType.ANOMALY -> listOf(Color(0xFF281854), Color(0xFF0D112B))
+    }
+    val deckEmblem = when (card.deckType) {
+        EventDeckType.SIGNAL -> "◎"
+        EventDeckType.ANOMALY -> "✦"
+    }
+    val decodingLabel = when (card.deckType) {
+        EventDeckType.SIGNAL -> "DECRYPTING TRANSMISSION..."
+        EventDeckType.ANOMALY -> "SCANNING ANOMALY..."
+    }
+
+    var isFlipped by remember(card.id, turnNumber) { mutableStateOf(false) }
+    var isRevealComplete by remember(card.id, turnNumber) { mutableStateOf(false) }
+
+    LaunchedEffect(card.id, turnNumber) {
+        isFlipped = false
+        isRevealComplete = false
+        delay(MonopolyViewModel.CARD_BACK_PAUSE_MS)
+        isFlipped = true
+        delay(MonopolyViewModel.CARD_FLIP_ANIM_MS)
+        isRevealComplete = true
+    }
+
+    val rotation by animateFloatAsState(
+        targetValue = if (isFlipped) 180f else 0f,
+        animationSpec = tween(
+            durationMillis = MonopolyViewModel.CARD_FLIP_ANIM_MS.toInt(),
+            easing = FastOutSlowInEasing,
+        ),
+        label = "eventCardFlip",
+    )
+    val flipLiftScale = 1f + 0.05f * sin(rotation * PI / 180.0).toFloat()
+    val showingBack = rotation <= 90f
+
     Dialog(onDismissRequest = {}) {
         Surface(
             color = NebulaColors.SpaceSurface,
             shape = RoundedCornerShape(18.dp),
             border = BorderStroke(2.dp, accent),
+            shadowElevation = 10.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 240.dp)
+                .graphicsLayer {
+                    rotationY = rotation
+                    scaleX = flipLiftScale
+                    scaleY = flipLiftScale
+                    cameraDistance = 12f * density
+                },
         ) {
-            Column(
-                modifier = Modifier.padding(20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(
-                    text = card.deckType.displayName.uppercase(),
-                    color = accent,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = 1.5.sp,
-                )
-                Text(
-                    text = card.title,
-                    color = NebulaColors.TextPrimary,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Black,
-                    textAlign = TextAlign.Center,
-                )
-                Text(
-                    text = card.description,
-                    color = NebulaColors.TextSecondary,
-                    fontSize = 14.sp,
-                    textAlign = TextAlign.Center,
-                )
-                if (!isAiTurn) {
-                    Button(
-                        onClick = onContinue,
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = accent,
-                            contentColor = Color(0xFF0A0D1A),
-                        ),
-                        modifier = Modifier.fillMaxWidth(),
+            if (showingBack) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 240.dp)
+                        .background(Brush.linearGradient(colors = backGradient))
+                        .padding(14.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Surface(
+                        color = Color.Transparent,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.2.dp, accent.copy(alpha = 0.5f)),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 212.dp),
                     ) {
-                        Text("Execute Directive", fontWeight = FontWeight.ExtraBold)
+                        Column(
+                            modifier = Modifier.padding(20.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+                        ) {
+                            Text(
+                                text = card.deckType.displayName.uppercase(),
+                                color = accent,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = 1.8.sp,
+                            )
+                            Text(
+                                text = deckEmblem,
+                                color = accent,
+                                fontSize = 52.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = decodingLabel,
+                                color = NebulaColors.TextSecondary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.2.sp,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
                     }
-                } else {
+                }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 240.dp)
+                        .graphicsLayer { rotationY = 180f }
+                        .padding(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+                ) {
                     Text(
-                        text = "${player.name} is processing transmission...",
-                        color = NebulaColors.TextMuted,
+                        text = card.deckType.displayName.uppercase(),
+                        color = accent,
                         fontSize = 12.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 1.5.sp,
                     )
+                    Text(
+                        text = card.title,
+                        color = NebulaColors.TextPrimary,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Black,
+                        textAlign = TextAlign.Center,
+                    )
+                    Text(
+                        text = card.description,
+                        color = NebulaColors.TextSecondary,
+                        fontSize = 14.sp,
+                        textAlign = TextAlign.Center,
+                    )
+                    if (!isAiTurn) {
+                        Button(
+                            onClick = onContinue,
+                            enabled = isRevealComplete,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = accent,
+                                contentColor = Color(0xFF0A0D1A),
+                                disabledContainerColor = NebulaColors.SpaceSurfaceHigh,
+                                disabledContentColor = NebulaColors.TextMuted,
+                            ),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("Execute Directive", fontWeight = FontWeight.ExtraBold)
+                        }
+                    } else {
+                        Text(
+                            text = "${player.name} is processing transmission...",
+                            color = NebulaColors.TextMuted,
+                            fontSize = 12.sp,
+                        )
+                    }
                 }
             }
         }

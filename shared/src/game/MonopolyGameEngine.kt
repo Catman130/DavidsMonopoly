@@ -310,7 +310,7 @@ class MonopolyGameEngine(
                             state.copy(
                                 activeEventCard = card,
                                 turnPhase = TurnPhase.SHOWING_EVENT_CARD,
-                                statusBanner = "${tile.deckType.displayName}: ${card.title}",
+                                statusBanner = "${player.name} drew a ${tile.deckType.displayName} card...",
                             ),
                             player,
                         ) { summary ->
@@ -722,6 +722,7 @@ class MonopolyGameEngine(
         playerId: Int,
         betAmount: Int,
         customDeck: List<PlayingCard>? = null,
+        settleImmediately: Boolean = true,
     ): GameUiState {
         val session = state.activeBlackjackSession ?: return state
         if (session.playerId != playerId || session.phase != BlackjackPhase.BETTING) return state
@@ -743,32 +744,40 @@ class MonopolyGameEngine(
             hasPlayedBlackjackThisTurn = true,
             activeBlackjackSession = dealt,
         )
-        return settleBlackjackIfResolved(afterBetState, playerId)
+        return if (settleImmediately) settleBlackjackIfResolved(afterBetState, playerId) else afterBetState
     }
 
-    fun blackjackHit(state: GameUiState, playerId: Int): GameUiState {
+    fun blackjackHit(
+        state: GameUiState,
+        playerId: Int,
+        settleImmediately: Boolean = true,
+    ): GameUiState {
         val session = state.activeBlackjackSession ?: return state
-        if (session.playerId != playerId || session.phase != BlackjackPhase.PLAYER_TURN) return state
+        if (session.playerId != playerId || session.phase != BlackjackPhase.PLAYER_TURN || session.isAnimating) return state
         val result = BlackjackEngine.hit(session)
-        return settleBlackjackIfResolved(
-            state.copy(activeBlackjackSession = result.session),
-            playerId,
-        )
+        val updated = state.copy(activeBlackjackSession = result.session)
+        return if (settleImmediately) settleBlackjackIfResolved(updated, playerId) else updated
     }
 
-    fun blackjackStand(state: GameUiState, playerId: Int): GameUiState {
+    fun blackjackStand(
+        state: GameUiState,
+        playerId: Int,
+        settleImmediately: Boolean = true,
+    ): GameUiState {
         val session = state.activeBlackjackSession ?: return state
-        if (session.playerId != playerId || session.phase != BlackjackPhase.PLAYER_TURN) return state
+        if (session.playerId != playerId || session.phase != BlackjackPhase.PLAYER_TURN || session.isAnimating) return state
         val result = BlackjackEngine.stand(session)
-        return settleBlackjackIfResolved(
-            state.copy(activeBlackjackSession = result.session),
-            playerId,
-        )
+        val updated = state.copy(activeBlackjackSession = result.session)
+        return if (settleImmediately) settleBlackjackIfResolved(updated, playerId) else updated
     }
 
-    fun blackjackDoubleDown(state: GameUiState, playerId: Int): GameUiState {
+    fun blackjackDoubleDown(
+        state: GameUiState,
+        playerId: Int,
+        settleImmediately: Boolean = true,
+    ): GameUiState {
         val session = state.activeBlackjackSession ?: return state
-        if (session.playerId != playerId || session.phase != BlackjackPhase.PLAYER_TURN) return state
+        if (session.playerId != playerId || session.phase != BlackjackPhase.PLAYER_TURN || session.isAnimating) return state
         val player = state.players.firstOrNull { it.id == playerId } ?: return state
         val result = BlackjackEngine.doubleDown(session, availableCash = player.cash)
         if (result.additionalWager <= 0) return state
@@ -779,12 +788,16 @@ class MonopolyGameEngine(
             },
             activeBlackjackSession = result.session,
         )
-        return settleBlackjackIfResolved(updatedState, playerId)
+        return if (settleImmediately) settleBlackjackIfResolved(updatedState, playerId) else updatedState
     }
 
-    fun blackjackSplit(state: GameUiState, playerId: Int): GameUiState {
+    fun blackjackSplit(
+        state: GameUiState,
+        playerId: Int,
+        settleImmediately: Boolean = true,
+    ): GameUiState {
         val session = state.activeBlackjackSession ?: return state
-        if (session.playerId != playerId || session.phase != BlackjackPhase.PLAYER_TURN) return state
+        if (session.playerId != playerId || session.phase != BlackjackPhase.PLAYER_TURN || session.isAnimating) return state
         val player = state.players.firstOrNull { it.id == playerId } ?: return state
         val result = BlackjackEngine.split(session, availableCash = player.cash)
         if (result.additionalWager <= 0) return state
@@ -795,18 +808,18 @@ class MonopolyGameEngine(
             },
             activeBlackjackSession = result.session,
         )
-        return settleBlackjackIfResolved(updatedState, playerId)
+        return if (settleImmediately) settleBlackjackIfResolved(updatedState, playerId) else updatedState
     }
 
     fun closeBlackjack(state: GameUiState): GameUiState {
         val session = state.activeBlackjackSession ?: return state
-        if (session.phase == BlackjackPhase.PLAYER_TURN) return state
+        if (!session.canDismiss) return state
         return state.copy(activeBlackjackSession = null)
     }
 
-    private fun settleBlackjackIfResolved(state: GameUiState, playerId: Int): GameUiState {
+    fun settleBlackjackIfResolved(state: GameUiState, playerId: Int): GameUiState {
         val session = state.activeBlackjackSession ?: return state
-        if (session.phase != BlackjackPhase.RESOLVED) return state
+        if (session.phase != BlackjackPhase.RESOLVED || session.isSettled) return state
         val player = state.players.firstOrNull { it.id == playerId } ?: return state
 
         val updatedPlayers = if (session.totalPayout > 0) {
@@ -816,6 +829,12 @@ class MonopolyGameEngine(
         } else {
             state.players
         }
+        val settledSession = session.copy(
+            revealedCards = (session.hands.flatMap { it.cards } + session.dealerCards).toSet(),
+            visibleDealerCardCount = session.dealerCards.size,
+            isAnimating = false,
+            isSettled = true,
+        )
         val net = session.netProfit
         val notice = when {
             net > 0 -> "Blackjack +₵$net!"
@@ -830,6 +849,7 @@ class MonopolyGameEngine(
         return appendLog(
             state = state.copy(
                 players = updatedPlayers,
+                activeBlackjackSession = settledSession,
                 floatingNotice = notice,
                 statusBanner = "${player.name} — ${session.summaryText}",
             ),
