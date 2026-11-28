@@ -3,6 +3,7 @@ package com.example.davidsmonopoly.ui.screens
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,6 +43,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.davidsmonopoly.model.AiPersonality
 import com.example.davidsmonopoly.model.PawnType
 import com.example.davidsmonopoly.model.PlayerSetupConfig
 import com.example.davidsmonopoly.storage.SAVE_SLOT_COUNT
@@ -53,6 +55,7 @@ private data class EditableSlot(
     val name: String,
     val pawn: PawnType,
     val isAi: Boolean,
+    val aiPersonality: AiPersonality = AiPersonality.BALANCED,
 )
 
 @Composable
@@ -66,10 +69,10 @@ fun SetupScreen(
     var playerCount by remember { mutableIntStateOf(2) }
     val slots = remember {
         mutableStateListOf(
-            EditableSlot(name = "Commander", pawn = PawnType.STARFIGHTER, isAi = false),
-            EditableSlot(name = "Nova-AI", pawn = PawnType.HOVER_DRONE, isAi = true),
-            EditableSlot(name = "Vega-AI", pawn = PawnType.QUANTUM_CORE, isAi = true),
-            EditableSlot(name = "Orion-AI", pawn = PawnType.MECH_WALKER, isAi = true),
+            EditableSlot(name = "Commander", pawn = PawnType.STARFIGHTER, isAi = false, aiPersonality = AiPersonality.BALANCED),
+            EditableSlot(name = "Nova-AI", pawn = PawnType.HOVER_DRONE, isAi = true, aiPersonality = AiPersonality.BALANCED),
+            EditableSlot(name = "Vega-AI", pawn = PawnType.QUANTUM_CORE, isAi = true, aiPersonality = AiPersonality.AGGRESSIVE),
+            EditableSlot(name = "Orion-AI", pawn = PawnType.MECH_WALKER, isAi = true, aiPersonality = AiPersonality.UPGRADER),
         )
     }
 
@@ -212,6 +215,9 @@ fun SetupScreen(
                             }
                             slots[idx] = slot.copy(isAi = isAi, name = updatedName)
                         },
+                        onSelectAiPersonality = { personality ->
+                            slots[idx] = slot.copy(aiPersonality = personality)
+                        },
                         onSelectPawn = { pawn -> slots[idx] = slot.copy(pawn = pawn) },
                     )
                 }
@@ -224,6 +230,7 @@ fun SetupScreen(
                             name = it.name,
                             pawn = it.pawn,
                             isAi = it.isAi,
+                            aiPersonality = it.aiPersonality,
                         )
                     }
                     onStartGame(configs)
@@ -376,6 +383,7 @@ private fun PlayerSlotCard(
     takenByOthers: Set<PawnType>,
     onNameChange: (String) -> Unit,
     onToggleAi: (Boolean) -> Unit,
+    onSelectAiPersonality: (AiPersonality) -> Unit,
     onSelectPawn: (PawnType) -> Unit,
 ) {
     Surface(
@@ -429,6 +437,50 @@ private fun PlayerSlotCard(
                             selectedLabelColor = NebulaColors.AnomalyViolet,
                         ),
                     )
+                }
+            }
+
+            // AI Strategy selector (shown only when slot is controlled by AI)
+            if (slot.isAi) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "AI TYPE: ${slot.aiPersonality.displayName.uppercase()} — ${slot.aiPersonality.tagline}",
+                        color = slot.aiPersonality.accentColor,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.7.sp,
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        for (personality in AiPersonality.entries) {
+                            val selected = slot.aiPersonality == personality
+                            FilterChip(
+                                selected = selected,
+                                onClick = { onSelectAiPersonality(personality) },
+                                label = {
+                                    Text(
+                                        text = personality.displayName,
+                                        fontSize = 11.sp,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    )
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = personality.accentColor.copy(alpha = 0.22f),
+                                    selectedLabelColor = personality.accentColor,
+                                ),
+                                border = FilterChipDefaults.filterChipBorder(
+                                    enabled = true,
+                                    selected = selected,
+                                    borderColor = NebulaColors.TileBorder,
+                                    selectedBorderColor = personality.accentColor,
+                                ),
+                            )
+                        }
+                    }
                 }
             }
 

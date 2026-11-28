@@ -2,7 +2,10 @@ package com.example.davidsmonopoly.game
 
 import androidx.compose.ui.graphics.Color
 import com.example.davidsmonopoly.data.BoardCatalog
+import com.example.davidsmonopoly.model.AiPersonality
 import com.example.davidsmonopoly.model.BoardTile
+import com.example.davidsmonopoly.model.BoughtPropertySummary
+import com.example.davidsmonopoly.model.DrawnCardSummary
 import com.example.davidsmonopoly.model.EventCard
 import com.example.davidsmonopoly.model.EventDeckType
 import com.example.davidsmonopoly.model.EventEffect
@@ -11,7 +14,10 @@ import com.example.davidsmonopoly.model.GameUiState
 import com.example.davidsmonopoly.model.Player
 import com.example.davidsmonopoly.model.PlayerSetupConfig
 import com.example.davidsmonopoly.model.PropertyOwnership
+import com.example.davidsmonopoly.model.RentPaidSummary
 import com.example.davidsmonopoly.model.TurnPhase
+import com.example.davidsmonopoly.model.TurnSummary
+import com.example.davidsmonopoly.model.UpgradedPropertySummary
 import com.example.davidsmonopoly.storage.SavedGameSnapshot
 import kotlin.random.Random
 
@@ -45,6 +51,7 @@ class MonopolyGameEngine(
                 name = config.name.trim().ifEmpty { "Pilot ${idx + 1}" },
                 pawn = config.pawn,
                 isAi = config.isAi,
+                aiPersonality = config.aiPersonality,
                 cash = Player.STARTING_CASH,
                 position = BoardCatalog.START_TILE_INDEX,
             )
@@ -74,6 +81,42 @@ class MonopolyGameEngine(
         val d1 = random.nextInt(1, 7)
         val d2 = random.nextInt(1, 7)
         return d1 to d2
+    }
+
+    /**
+     * Desktop test-scenario helper: finds a valid 2d6 roll (1..6 each) that lands [playerId]
+     * on an unowned property tile (preferring one the player can afford; using doubles if in Stasis).
+     */
+    fun findDiceForBuyableProperty(state: GameUiState, playerId: Int): Pair<Int, Int>? {
+        val player = state.players.firstOrNull { it.id == playerId } ?: return null
+        val tileCount = state.tiles.size
+        if (tileCount == 0) return null
+
+        val candidateSteps = if (player.inStasis) {
+            listOf(2, 4, 6, 8, 10, 12)
+        } else {
+            (2..12).toList()
+        }
+
+        val affordableStep = candidateSteps.firstOrNull { steps ->
+            val targetIdx = (player.position + steps) % tileCount
+            val tile = state.tiles.getOrNull(targetIdx) as? BoardTile.PropertyTile ?: return@firstOrNull false
+            !state.ownerships.containsKey(tile.index) && player.cash >= tile.purchasePrice
+        }
+        val anyUnownedStep = affordableStep ?: candidateSteps.firstOrNull { steps ->
+            val targetIdx = (player.position + steps) % tileCount
+            val tile = state.tiles.getOrNull(targetIdx) as? BoardTile.PropertyTile ?: return@firstOrNull false
+            !state.ownerships.containsKey(tile.index)
+        } ?: return null
+
+        return if (player.inStasis) {
+            val half = anyUnownedStep / 2
+            half to half
+        } else {
+            val d1 = anyUnownedStep / 2
+            val d2 = anyUnownedStep - d1
+            d1 to d2
+        }
     }
 
     fun stepPlayerOneTile(
@@ -256,13 +299,23 @@ class MonopolyGameEngine(
 
             is BoardTile.EventTile -> {
                 val card = drawCard(tile.deckType)
+                val cardSummary = DrawnCardSummary(
+                    deckName = tile.deckType.displayName,
+                    title = card.title,
+                    description = card.description,
+                )
                 LandingOutcome(
                     appendLog(
-                        state.copy(
-                            activeEventCard = card,
-                            turnPhase = TurnPhase.SHOWING_EVENT_CARD,
-                            statusBanner = "${tile.deckType.displayName}: ${card.title}",
-                        ),
+                        recordTurnAction(
+                            state.copy(
+                                activeEventCard = card,
+                                turnPhase = TurnPhase.SHOWING_EVENT_CARD,
+                                statusBanner = "${tile.deckType.displayName}: ${card.title}",
+                            ),
+                            player,
+                        ) { summary ->
+                            summary.copy(chanceCards = summary.chanceCards + cardSummary)
+                        },
                         "${player.name} drew ${tile.deckType.displayName}: ${card.title}.",
                         Color(0xFFA78BFA),
                     ),
@@ -320,6 +373,7 @@ class MonopolyGameEngine(
                     else -> {
                         val owner = state.players.firstOrNull { it.id == ownership.ownerId }
                         val rent = tile.rentForLevel(ownership.upgradeLevel)
+                        val ownerCashBefore = owner?.cash ?: 0
                         val paidState = chargePlayer(
                             state = state,
                             payerId = playerId,
@@ -327,8 +381,28 @@ class MonopolyGameEngine(
                             creditorId = owner?.id,
                             reason = "rent at ${tile.name} (Lv.${ownership.upgradeLevel})",
                         )
+                        val recordedState = if (owner != null) {
+                            val ownerCashAfter = paidState.players.firstOrNull { it.id == owner.id }?.cash ?: ownerCashBefore
+                            val payerAfter = paidState.players.firstOrNull { it.id == playerId }
+                            val actualPaid = (ownerCashAfter - ownerCashBefore).coerceAtLeast(0)
+                            val rentEntry = RentPaidSummary(
+                                tileIndex = tile.index,
+                                tileName = tile.name,
+                                sectorCode = tile.sectorCode,
+                                upgradeLevel = ownership.upgradeLevel,
+                                ownerName = owner.name,
+                                ownerPawn = owner.pawn,
+                                amountPaid = actualPaid,
+                                causedBankruptcy = payerAfter?.isBankrupt == true,
+                            )
+                            recordTurnAction(paidState, player) { summary ->
+                                summary.copy(rentPaid = summary.rentPaid + rentEntry)
+                            }
+                        } else {
+                            paidState
+                        }
                         LandingOutcome(
-                            finalizePhaseAfterPayment(paidState, playerId),
+                            finalizePhaseAfterPayment(recordedState, playerId),
                         )
                     }
                 }
@@ -344,8 +418,14 @@ class MonopolyGameEngine(
 
         val updatedPlayer = player.copy(cash = player.cash - tile.purchasePrice)
         val updatedOwnerships = state.ownerships + (tileIndex to PropertyOwnership(tileIndex, playerId, 0))
-        return appendLog(
-            state = state.copy(
+        val boughtEntry = BoughtPropertySummary(
+            tileIndex = tile.index,
+            tileName = tile.name,
+            sectorCode = tile.sectorCode,
+            price = tile.purchasePrice,
+        )
+        val nextState = recordTurnAction(
+            state.copy(
                 players = state.players.map { if (it.id == playerId) updatedPlayer else it },
                 ownerships = updatedOwnerships,
                 offeredPropertyTileIndex = null,
@@ -354,6 +434,12 @@ class MonopolyGameEngine(
                 statusBanner = "${player.name} claimed ${tile.name}! Ready to upgrade anytime.",
                 floatingNotice = "Acquired ${tile.shortName}",
             ),
+            player,
+        ) { summary ->
+            summary.copy(propertiesBought = summary.propertiesBought + boughtEntry)
+        }
+        return appendLog(
+            state = nextState,
             message = "${player.name} purchased ${tile.name} for ₵${tile.purchasePrice}.",
             accentColor = player.pawn.color,
         )
@@ -390,15 +476,42 @@ class MonopolyGameEngine(
         val updatedPlayer = player.copy(cash = player.cash - tile.upgradeCost)
         val updatedOwnerships = state.ownerships + (tileIndex to ownership.copy(upgradeLevel = newLevel))
         val levelTitle = BoardTile.PropertyTile.levelTitle(newLevel)
+        val newRent = tile.rentForLevel(newLevel)
 
-        return appendLog(
-            state = state.copy(
+        val nextState = recordTurnAction(
+            state.copy(
                 players = state.players.map { if (it.id == playerId) updatedPlayer else it },
                 ownerships = updatedOwnerships,
                 floatingNotice = "${tile.shortName} -> Lv.$newLevel $levelTitle!",
-                statusBanner = "${tile.name} upgraded to Lv.$newLevel ($levelTitle) — Rent ₵${tile.rentForLevel(newLevel)}.",
+                statusBanner = "${tile.name} upgraded to Lv.$newLevel ($levelTitle) — Rent ₵$newRent.",
             ),
-            message = "${player.name} upgraded ${tile.name} to Lv.$newLevel $levelTitle for ₵${tile.upgradeCost} (Rent: ₵${tile.rentForLevel(newLevel)}).",
+            player,
+        ) { summary ->
+            val existingIdx = summary.propertiesUpgraded.indexOfFirst { it.tileIndex == tileIndex }
+            val updatedList = if (existingIdx >= 0) {
+                summary.propertiesUpgraded.mapIndexed { idx, item ->
+                    if (idx == existingIdx) {
+                        item.copy(toLevel = newLevel, newRent = newRent)
+                    } else {
+                        item
+                    }
+                }
+            } else {
+                summary.propertiesUpgraded + UpgradedPropertySummary(
+                    tileIndex = tile.index,
+                    tileName = tile.name,
+                    sectorCode = tile.sectorCode,
+                    fromLevel = ownership.upgradeLevel,
+                    toLevel = newLevel,
+                    newRent = newRent,
+                )
+            }
+            summary.copy(propertiesUpgraded = updatedList)
+        }
+
+        return appendLog(
+            state = nextState,
+            message = "${player.name} upgraded ${tile.name} to Lv.$newLevel $levelTitle for ₵${tile.upgradeCost} (Rent: ₵$newRent).",
             accentColor = Color(0xFFFBBF24),
         )
     }
@@ -571,6 +684,7 @@ class MonopolyGameEngine(
             guard++
         }
         val nextPlayer = state.players[nextIndex]
+        val completedSummary = state.currentTurnSummary?.takeIf { it.hasNotableActions }
         return state.copy(
             turnNumber = state.turnNumber + 1,
             currentPlayerIndex = nextIndex,
@@ -586,6 +700,8 @@ class MonopolyGameEngine(
             },
             cameraFocusRequestId = state.cameraFocusRequestId + 1,
             cameraFocusTileIndex = nextPlayer.position,
+            currentTurnSummary = null,
+            pendingTurnSummary = completedSummary,
         )
     }
 
@@ -663,43 +779,113 @@ class MonopolyGameEngine(
             activeEventCard = activeCard,
             offeredPropertyTileIndex = snapshot.offeredPropertyTileIndex,
             statusBanner = snapshot.statusBanner,
-            floatingNotice = "Loaded ${snapshot.slotLabel} (Auto-save active)",
+            floatingNotice = "Loaded ${snapshot.slotLabel}",
             logs = restoredLogs,
             winnerId = snapshot.winnerId,
             cameraFocusRequestId = 2L,
             cameraFocusTileIndex = activePlayer.position,
             activeSaveSlotId = snapshot.slotId,
+            currentTurnSummary = null,
+            pendingTurnSummary = null,
         )
     }
 
     /**
-     * AI helper: decides whether to buy the offered property.
+     * AI helper: decides whether to buy the offered property based on the AI's personality archetype.
      */
     fun shouldAiBuyProperty(state: GameUiState, playerId: Int, tileIndex: Int): Boolean {
         val player = state.players.firstOrNull { it.id == playerId } ?: return false
         val tile = state.tiles.getOrNull(tileIndex) as? BoardTile.PropertyTile ?: return false
         if (player.cash < tile.purchasePrice) return false
         val ownedCount = state.ownerships.values.count { it.ownerId == playerId }
-        val reserve = if (ownedCount < 3) 80 else 160
-        return (player.cash - tile.purchasePrice) >= reserve
+        val cashAfter = player.cash - tile.purchasePrice
+
+        return when (player.aiPersonality) {
+            AiPersonality.BALANCED -> {
+                val reserve = if (ownedCount < 3) 80 else 160
+                cashAfter >= reserve
+            }
+
+            AiPersonality.AGGRESSIVE -> {
+                cashAfter >= 40
+            }
+
+            AiPersonality.CONSERVATIVE -> {
+                val reserve = if (tile.purchasePrice > 300) 420 else 320
+                cashAfter >= reserve
+            }
+
+            AiPersonality.UPGRADER -> {
+                // Acquires a focused portfolio of up to 3 sectors, then conserves cash to rush upgrades.
+                val reserve = if (ownedCount < 4) 100 else 350
+                cashAfter >= reserve
+            }
+        }
     }
 
     /**
-     * AI helper: picks the best owned property to upgrade individually while maintaining a safety reserve.
+     * AI helper: picks the best owned property to upgrade individually according to the AI's personality.
      */
     fun chooseAiUpgradeTileIndex(state: GameUiState, playerId: Int): Int? {
         val player = state.players.firstOrNull { it.id == playerId } ?: return null
-        val reserve = 240
+        val reserve = when (player.aiPersonality) {
+            AiPersonality.BALANCED -> 240
+            AiPersonality.AGGRESSIVE -> 120
+            AiPersonality.CONSERVATIVE -> 450
+            AiPersonality.UPGRADER -> 180
+        }
         val candidates = state.propertiesOwnedBy(playerId)
             .filter { (tile, ownership) ->
                 ownership.upgradeLevel < BoardTile.PropertyTile.MAX_UPGRADE_LEVEL &&
                     (player.cash - tile.upgradeCost) >= reserve
             }
-        return candidates.maxByOrNull { (tile, ownership) ->
-            val currentRent = tile.rentForLevel(ownership.upgradeLevel)
-            val nextRent = tile.rentForLevel(ownership.upgradeLevel + 1)
-            (nextRent - currentRent).toFloat() / tile.upgradeCost.toFloat()
-        }?.first?.index
+        if (candidates.isEmpty()) return null
+
+        return when (player.aiPersonality) {
+            AiPersonality.BALANCED -> candidates.maxByOrNull { (tile, ownership) ->
+                val currentRent = tile.rentForLevel(ownership.upgradeLevel)
+                val nextRent = tile.rentForLevel(ownership.upgradeLevel + 1)
+                (nextRent - currentRent).toFloat() / tile.upgradeCost.toFloat()
+            }?.first?.index
+
+            AiPersonality.AGGRESSIVE -> candidates.maxByOrNull { (tile, ownership) ->
+                tile.rentForLevel(ownership.upgradeLevel + 1)
+            }?.first?.index
+
+            AiPersonality.CONSERVATIVE -> candidates.minByOrNull { (tile, _) ->
+                tile.upgradeCost
+            }?.first?.index
+
+            AiPersonality.UPGRADER -> candidates.maxWithOrNull(
+                compareBy<Pair<BoardTile.PropertyTile, PropertyOwnership>>(
+                    { it.second.upgradeLevel },
+                    { it.first.rentForLevel(it.second.upgradeLevel + 1) },
+                ),
+            )?.first?.index
+        }
+    }
+
+    /**
+     * Maximum number of individual upgrades an AI opponent will perform on a single turn.
+     */
+    fun aiMaxUpgradesPerTurn(player: Player): Int = when (player.aiPersonality) {
+        AiPersonality.BALANCED -> 2
+        AiPersonality.AGGRESSIVE -> 3
+        AiPersonality.CONSERVATIVE -> 1
+        AiPersonality.UPGRADER -> 3
+    }
+
+    /**
+     * Whether an AI opponent detained in Stasis Bay chooses to pay bail immediately instead of waiting for doubles.
+     */
+    fun shouldAiPayStasisBail(player: Player): Boolean {
+        val threshold = when (player.aiPersonality) {
+            AiPersonality.BALANCED -> 300
+            AiPersonality.AGGRESSIVE -> 150
+            AiPersonality.CONSERVATIVE -> 500
+            AiPersonality.UPGRADER -> 250
+        }
+        return player.cash >= threshold
     }
 
     private fun chargePlayer(
@@ -836,6 +1022,22 @@ class MonopolyGameEngine(
         val drawn = deck.removeAt(0)
         deck.add(drawn)
         return drawn
+    }
+
+    private fun recordTurnAction(
+        state: GameUiState,
+        player: Player,
+        update: (TurnSummary) -> TurnSummary,
+    ): GameUiState {
+        val base = state.currentTurnSummary?.takeIf {
+            it.playerId == player.id && it.turnNumber == state.turnNumber
+        } ?: TurnSummary(
+            turnNumber = state.turnNumber,
+            playerId = player.id,
+            playerName = player.name,
+            playerPawn = player.pawn,
+        )
+        return state.copy(currentTurnSummary = update(base))
     }
 
     fun appendLog(state: GameUiState, message: String, accentColor: Color? = null): GameUiState {

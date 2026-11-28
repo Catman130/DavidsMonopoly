@@ -19,16 +19,16 @@ data class TileBounds(
 
 /**
  * Pure virtual coordinate geometry for the 40-tile 11x11 perimeter board.
- * Virtual size is 1184 x 1184 units:
- * - Corner tiles: 160 x 160
- * - 9 edge tiles per side: 96 x 160 (or 160 x 96 on left/right)
- * 160 + (9 * 96) + 160 = 1184.
+ * Virtual size is 1430 x 1430 units:
+ * - Corner tiles: 184 x 184
+ * - 9 edge tiles per side: 118 x 184 (or 184 x 118 on left/right)
+ * 184 + (9 * 118) + 184 = 1430.
  */
 object BoardGeometry {
-    const val CORNER_SIZE = 160f
-    const val EDGE_BREADTH = 96f
-    const val EDGE_DEPTH = 160f
-    const val BOARD_SIZE = CORNER_SIZE + (9 * EDGE_BREADTH) + CORNER_SIZE // 1184f
+    const val CORNER_SIZE = 184f
+    const val EDGE_BREADTH = 118f
+    const val EDGE_DEPTH = 184f
+    const val BOARD_SIZE = CORNER_SIZE + (9 * EDGE_BREADTH) + CORNER_SIZE // 1430f
     const val BOARD_CENTER = BOARD_SIZE / 2f
 
     const val MIN_ZOOM = 0.72f

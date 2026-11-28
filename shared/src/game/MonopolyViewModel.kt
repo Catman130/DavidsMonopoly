@@ -95,6 +95,26 @@ class MonopolyViewModel(
         _uiState.update { it.copy(selectedInspectTileIndex = tileIndex) }
     }
 
+    fun dismissTurnSummary() {
+        if (_uiState.value.pendingTurnSummary == null) return
+        _uiState.update { it.copy(pendingTurnSummary = null) }
+        scheduleAiTurnIfNeeded()
+    }
+
+    fun toggleForceNextRollToBuyableProperty() {
+        _uiState.update { state ->
+            val nextEnabled = !state.forceNextHumanRollToBuyableProperty
+            state.copy(
+                forceNextHumanRollToBuyableProperty = nextEnabled,
+                floatingNotice = if (nextEnabled) {
+                    "Test armed: Next roll lands on a buyable property"
+                } else {
+                    "Test scenario cleared"
+                },
+            )
+        }
+    }
+
     fun requestCenterOnCurrentPlayer() {
         _uiState.update { state ->
             val currentPos = state.currentPlayer?.position ?: 0
@@ -180,10 +200,22 @@ class MonopolyViewModel(
     }
 
     private suspend fun executeRollAndMove(playerId: Int) {
-        val startState = _uiState.value
-        val player = startState.players.firstOrNull { it.id == playerId } ?: return
+        val rawState = _uiState.value
+        val player = rawState.players.firstOrNull { it.id == playerId } ?: return
 
-        val (d1, d2) = engine.rollDice()
+        val shouldForceBuyable = !player.isAi && rawState.forceNextHumanRollToBuyableProperty
+        val forcedDice = if (shouldForceBuyable) {
+            engine.findDiceForBuyableProperty(rawState, playerId)
+        } else {
+            null
+        }
+        val startState = if (shouldForceBuyable) {
+            rawState.copy(forceNextHumanRollToBuyableProperty = false)
+        } else {
+            rawState
+        }
+
+        val (d1, d2) = forcedDice ?: engine.rollDice()
         val total = d1 + d2
         val isDoubles = d1 == d2
 
@@ -304,6 +336,7 @@ class MonopolyViewModel(
         val state = _uiState.value
         val current = state.currentPlayer ?: return
         if (!state.isGameStarted || !current.isAi || state.turnPhase == TurnPhase.GAME_OVER) return
+        if (state.pendingTurnSummary != null) return
 
         activeTurnJob?.cancel()
         activeTurnJob = viewModelScope.launch {
@@ -325,7 +358,7 @@ class MonopolyViewModel(
                         if (ai.stasisPassCount > 0) {
                             _uiState.value = engine.useStasisPass(_uiState.value, aiPlayerId)
                             delay(AI_ACTION_DELAY_MS)
-                        } else if (ai.cash >= 300) {
+                        } else if (engine.shouldAiPayStasisBail(ai)) {
                             _uiState.value = engine.payStasisBail(_uiState.value, aiPlayerId)
                             delay(AI_ACTION_DELAY_MS)
                         }
@@ -348,8 +381,8 @@ class MonopolyViewModel(
                 }
 
                 TurnPhase.TURN_COMPLETE -> {
-                    // AI considers up to 2 individual property upgrades before ending turn
-                    repeat(2) {
+                    // AI considers individual property upgrades based on its personality archetype
+                    repeat(engine.aiMaxUpgradesPerTurn(ai)) {
                         val currentState = _uiState.value
                         val upgradeTarget = engine.chooseAiUpgradeTileIndex(currentState, aiPlayerId) ?: return@repeat
                         delay(AI_ACTION_DELAY_MS)
@@ -357,6 +390,9 @@ class MonopolyViewModel(
                     }
                     delay(AI_ACTION_DELAY_MS)
                     _uiState.value = engine.advanceToNextPlayer(_uiState.value)
+                    if (_uiState.value.pendingTurnSummary != null) {
+                        return
+                    }
                     val nextPlayer = _uiState.value.currentPlayer
                     if (nextPlayer != null && nextPlayer.isAi && _uiState.value.turnPhase != TurnPhase.GAME_OVER) {
                         runAiTurnLoop(nextPlayer.id)

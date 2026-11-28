@@ -2,6 +2,7 @@ package com.example.davidsmonopoly
 
 import com.example.davidsmonopoly.game.MonopolyGameEngine
 import com.example.davidsmonopoly.game.MonopolyViewModel
+import com.example.davidsmonopoly.model.AiPersonality
 import com.example.davidsmonopoly.model.PawnType
 import com.example.davidsmonopoly.model.PlayerSetupConfig
 import com.example.davidsmonopoly.model.TurnPhase
@@ -142,5 +143,39 @@ class SavePersistenceTest {
         assertEquals(2, persistedAfterQuickSave.turnNumber)
         assertEquals(1, persistedAfterQuickSave.currentPlayerIndex)
         assertEquals(TurnPhase.AWAITING_ROLL, persistedAfterQuickSave.turnPhase)
+    }
+
+    @Test
+    fun codecPersistsAiPersonalitiesAndDefaultsLegacy10FieldPlayersToBalanced() {
+        val engine = MonopolyGameEngine(Random(88))
+        val configs = listOf(
+            PlayerSetupConfig("Commander", PawnType.STARFIGHTER, isAi = false, aiPersonality = AiPersonality.BALANCED),
+            PlayerSetupConfig("Vega-AI", PawnType.HOVER_DRONE, isAi = true, aiPersonality = AiPersonality.AGGRESSIVE),
+            PlayerSetupConfig("Sentinel-AI", PawnType.QUANTUM_CORE, isAi = true, aiPersonality = AiPersonality.CONSERVATIVE),
+            PlayerSetupConfig("Orion-AI", PawnType.MECH_WALKER, isAi = true, aiPersonality = AiPersonality.UPGRADER),
+        )
+        val state = engine.createNewGame(configs)
+        val encoded = SaveGameCodec.encode(engine.exportSnapshot(state, slotId = 1))
+        val decoded = SaveGameCodec.decode(encoded)
+
+        assertNotNull(decoded)
+        assertEquals(
+            listOf(AiPersonality.BALANCED, AiPersonality.AGGRESSIVE, AiPersonality.CONSERVATIVE, AiPersonality.UPGRADER),
+            decoded.players.map { it.aiPersonality },
+        )
+
+        // Strip the 11th field from every player= line to simulate an older save file
+        val legacyEncoded = encoded.lineSequence().joinToString("\n") { line ->
+            if (line.startsWith("player=")) {
+                val payload = line.removePrefix("player=").split("|").take(10).joinToString("|")
+                "player=$payload"
+            } else {
+                line
+            }
+        }
+        val legacyDecoded = SaveGameCodec.decode(legacyEncoded)
+        assertNotNull(legacyDecoded)
+        assertEquals(4, legacyDecoded.players.size)
+        assertTrue(legacyDecoded.players.all { it.aiPersonality == AiPersonality.BALANCED })
     }
 }

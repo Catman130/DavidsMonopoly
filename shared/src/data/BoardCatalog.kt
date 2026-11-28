@@ -4,6 +4,7 @@ import com.example.davidsmonopoly.model.BoardTile
 import com.example.davidsmonopoly.model.EventCard
 import com.example.davidsmonopoly.model.EventDeckType
 import com.example.davidsmonopoly.model.EventEffect
+import com.example.davidsmonopoly.model.PropertyIconType
 
 object BoardCatalog {
 
@@ -37,6 +38,7 @@ object BoardCatalog {
             purchasePrice = 80,
             upgradeCost = 50,
             rentByLevel = listOf(8, 22, 55, 110, 175, 260),
+            iconType = PropertyIconType.SALVAGE_BELT,
         ),
         BoardTile.EventTile(
             index = 2,
@@ -52,6 +54,7 @@ object BoardCatalog {
             purchasePrice = 90,
             upgradeCost = 55,
             rentByLevel = listOf(10, 26, 65, 125, 195, 290),
+            iconType = PropertyIconType.MOON_OUTPOST,
         ),
         BoardTile.TaxTile(
             index = 4,
@@ -73,6 +76,7 @@ object BoardCatalog {
             purchasePrice = 110,
             upgradeCost = 60,
             rentByLevel = listOf(12, 32, 78, 150, 230, 340),
+            iconType = PropertyIconType.REFINERY,
         ),
         BoardTile.EventTile(
             index = 7,
@@ -88,6 +92,7 @@ object BoardCatalog {
             purchasePrice = 120,
             upgradeCost = 65,
             rentByLevel = listOf(14, 36, 86, 165, 250, 370),
+            iconType = PropertyIconType.ION_FOUNDRY,
         ),
         BoardTile.PropertyTile(
             index = 9,
@@ -97,6 +102,7 @@ object BoardCatalog {
             purchasePrice = 140,
             upgradeCost = 70,
             rentByLevel = listOf(16, 42, 98, 185, 285, 410),
+            iconType = PropertyIconType.SOLAR_ARRAY,
         ),
         BoardTile.StasisBayTile(
             index = 10,
@@ -114,6 +120,7 @@ object BoardCatalog {
             purchasePrice = 160,
             upgradeCost = 85,
             rentByLevel = listOf(18, 48, 112, 210, 320, 460),
+            iconType = PropertyIconType.CRATER_DOME,
         ),
         BoardTile.SafeAreaTile(
             index = 12,
@@ -129,6 +136,7 @@ object BoardCatalog {
             purchasePrice = 170,
             upgradeCost = 90,
             rentByLevel = listOf(20, 52, 120, 225, 345, 495),
+            iconType = PropertyIconType.HELIOS_SPIRE,
         ),
         BoardTile.PropertyTile(
             index = 14,
@@ -138,6 +146,7 @@ object BoardCatalog {
             purchasePrice = 180,
             upgradeCost = 95,
             rentByLevel = listOf(22, 56, 130, 245, 370, 530),
+            iconType = PropertyIconType.CRYO_LAB,
         ),
         BoardTile.SafeAreaTile(
             index = 15,
@@ -153,6 +162,7 @@ object BoardCatalog {
             purchasePrice = 200,
             upgradeCost = 105,
             rentByLevel = listOf(24, 64, 148, 275, 410, 585),
+            iconType = PropertyIconType.PLASMA_CONDUIT,
         ),
         BoardTile.EventTile(
             index = 17,
@@ -168,6 +178,7 @@ object BoardCatalog {
             purchasePrice = 210,
             upgradeCost = 110,
             rentByLevel = listOf(26, 68, 158, 290, 435, 620),
+            iconType = PropertyIconType.BIODOME,
         ),
         BoardTile.PropertyTile(
             index = 19,
@@ -177,6 +188,7 @@ object BoardCatalog {
             purchasePrice = 220,
             upgradeCost = 115,
             rentByLevel = listOf(28, 74, 170, 315, 470, 670),
+            iconType = PropertyIconType.PHOTON_MARKET,
         ),
         BoardTile.FreeDriftTile(
             index = 20,
@@ -193,6 +205,7 @@ object BoardCatalog {
             purchasePrice = 240,
             upgradeCost = 125,
             rentByLevel = listOf(30, 80, 185, 340, 510, 720),
+            iconType = PropertyIconType.COMET_RIDGE,
         ),
         BoardTile.EventTile(
             index = 22,
@@ -208,6 +221,7 @@ object BoardCatalog {
             purchasePrice = 250,
             upgradeCost = 130,
             rentByLevel = listOf(32, 86, 198, 365, 545, 770),
+            iconType = PropertyIconType.GRAVITY_WELL,
         ),
         BoardTile.PropertyTile(
             index = 24,
@@ -217,6 +231,7 @@ object BoardCatalog {
             purchasePrice = 260,
             upgradeCost = 135,
             rentByLevel = listOf(34, 92, 212, 390, 580, 820),
+            iconType = PropertyIconType.ORBITAL_RING,
         ),
         BoardTile.SafeAreaTile(
             index = 25,
@@ -232,6 +247,7 @@ object BoardCatalog {
             purchasePrice = 280,
             upgradeCost = 145,
             rentByLevel = listOf(38, 100, 230, 420, 625, 880),
+            iconType = PropertyIconType.SHIPYARD,
         ),
         BoardTile.PropertyTile(
             index = 27,
@@ -241,6 +257,7 @@ object BoardCatalog {
             purchasePrice = 290,
             upgradeCost = 150,
             rentByLevel = listOf(40, 106, 245, 445, 660, 930),
+            iconType = PropertyIconType.PULSAR,
         ),
         BoardTile.SafeAreaTile(
             index = 28,
@@ -256,6 +273,7 @@ object BoardCatalog {
             purchasePrice = 310,
             upgradeCost = 160,
             rentByLevel = listOf(44, 115, 265, 480, 710, 995),
+            iconType = PropertyIconType.CITADEL,
         ),
         BoardTile.GoToStasisTile(
             index = 30,
@@ -272,6 +290,7 @@ object BoardCatalog {
             purchasePrice = 330,
             upgradeCost = 175,
             rentByLevel = listOf(48, 126, 290, 520, 770, 1080),
+            iconType = PropertyIconType.QUANTUM_VAULT,
         ),
         BoardTile.PropertyTile(
             index = 32,
@@ -281,6 +300,7 @@ object BoardCatalog {
             purchasePrice = 350,
             upgradeCost = 185,
             rentByLevel = listOf(52, 136, 312, 560, 830, 1160),
+            iconType = PropertyIconType.CHRONO_NEXUS,
         ),
         BoardTile.EventTile(
             index = 33,
@@ -296,6 +316,7 @@ object BoardCatalog {
             purchasePrice = 370,
             upgradeCost = 195,
             rentByLevel = listOf(56, 148, 340, 610, 900, 1260),
+            iconType = PropertyIconType.ASTRAL_PAVILION,
         ),
         BoardTile.SafeAreaTile(
             index = 35,
@@ -317,6 +338,7 @@ object BoardCatalog {
             purchasePrice = 400,
             upgradeCost = 215,
             rentByLevel = listOf(62, 165, 380, 680, 1000, 1400),
+            iconType = PropertyIconType.SINGULARITY,
         ),
         BoardTile.TaxTile(
             index = 38,
@@ -332,6 +354,7 @@ object BoardCatalog {
             purchasePrice = 450,
             upgradeCost = 240,
             rentByLevel = listOf(72, 190, 440, 780, 1150, 1600),
+            iconType = PropertyIconType.CELESTIAL_PRIME,
         ),
     )
 

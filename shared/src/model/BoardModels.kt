@@ -47,6 +47,63 @@ enum class PawnType(
     ),
 }
 
+enum class AiPersonality(
+    val displayName: String,
+    val shortLabel: String,
+    val tagline: String,
+    val accentColor: Color,
+) {
+    BALANCED(
+        displayName = "Tactician",
+        shortLabel = "Tactician",
+        tagline = "Balanced buys & ROI upgrades",
+        accentColor = Color(0xFF38BDF8),
+    ),
+    AGGRESSIVE(
+        displayName = "Expansionist",
+        shortLabel = "Expansionist",
+        tagline = "Buys rapidly, low cash reserve",
+        accentColor = Color(0xFFFB7185),
+    ),
+    CONSERVATIVE(
+        displayName = "Hoarder",
+        shortLabel = "Hoarder",
+        tagline = "High cash reserves, cautious buys",
+        accentColor = Color(0xFF34D399),
+    ),
+    UPGRADER(
+        displayName = "Architect",
+        shortLabel = "Architect",
+        tagline = "Focuses on rushing Star Citadels",
+        accentColor = Color(0xFFFBBF24),
+    ),
+}
+
+enum class PropertyIconType(val defaultTint: Color) {
+    SALVAGE_BELT(Color(0xFF94A3B8)),
+    MOON_OUTPOST(Color(0xFF60A5FA)),
+    REFINERY(Color(0xFFF97316)),
+    ION_FOUNDRY(Color(0xFF38BDF8)),
+    SOLAR_ARRAY(Color(0xFFFACC15)),
+    CRATER_DOME(Color(0xFF2DD4BF)),
+    HELIOS_SPIRE(Color(0xFFFBBF24)),
+    CRYO_LAB(Color(0xFF67E8F9)),
+    PLASMA_CONDUIT(Color(0xFFC084FC)),
+    BIODOME(Color(0xFF34D399)),
+    PHOTON_MARKET(Color(0xFFF472B6)),
+    COMET_RIDGE(Color(0xFF38BDF8)),
+    GRAVITY_WELL(Color(0xFF818CF8)),
+    ORBITAL_RING(Color(0xFF22D3EE)),
+    SHIPYARD(Color(0xFFFB923C)),
+    PULSAR(Color(0xFFE879F9)),
+    CITADEL(Color(0xFF94A3B8)),
+    QUANTUM_VAULT(Color(0xFF2DD4BF)),
+    CHRONO_NEXUS(Color(0xFFA78BFA)),
+    ASTRAL_PAVILION(Color(0xFF60A5FA)),
+    SINGULARITY(Color(0xFFFB7185)),
+    CELESTIAL_PRIME(Color(0xFFFBBF24)),
+}
+
 enum class EventDeckType(val displayName: String) {
     SIGNAL("Starlight Signal"),
     ANOMALY("Quantum Anomaly"),
@@ -79,6 +136,7 @@ sealed interface BoardTile {
         val purchasePrice: Int,
         val upgradeCost: Int,
         val rentByLevel: List<Int>,
+        val iconType: PropertyIconType = PropertyIconType.MOON_OUTPOST,
     ) : BoardTile {
         init {
             require(rentByLevel.size == MAX_UPGRADE_LEVEL + 1) {
@@ -176,6 +234,7 @@ data class Player(
     val name: String,
     val pawn: PawnType,
     val isAi: Boolean,
+    val aiPersonality: AiPersonality = AiPersonality.BALANCED,
     val cash: Int = STARTING_CASH,
     val position: Int = 0,
     val inStasis: Boolean = false,
@@ -192,6 +251,7 @@ data class PlayerSetupConfig(
     val name: String,
     val pawn: PawnType,
     val isAi: Boolean,
+    val aiPersonality: AiPersonality = AiPersonality.BALANCED,
 )
 
 sealed interface EventEffect {
@@ -229,6 +289,68 @@ data class GameLogEntry(
     val accentColor: Color? = null,
 )
 
+data class BoughtPropertySummary(
+    val tileIndex: Int,
+    val tileName: String,
+    val sectorCode: String,
+    val price: Int,
+)
+
+data class UpgradedPropertySummary(
+    val tileIndex: Int,
+    val tileName: String,
+    val sectorCode: String,
+    val fromLevel: Int,
+    val toLevel: Int,
+    val newRent: Int,
+)
+
+data class DrawnCardSummary(
+    val deckName: String,
+    val title: String,
+    val description: String,
+)
+
+data class RentPaidSummary(
+    val tileIndex: Int,
+    val tileName: String,
+    val sectorCode: String,
+    val upgradeLevel: Int,
+    val ownerName: String,
+    val ownerPawn: PawnType,
+    val amountPaid: Int,
+    val causedBankruptcy: Boolean = false,
+)
+
+data class TurnSummary(
+    val turnNumber: Int,
+    val playerId: Int,
+    val playerName: String,
+    val playerPawn: PawnType,
+    val rentPaid: List<RentPaidSummary> = emptyList(),
+    val propertiesBought: List<BoughtPropertySummary> = emptyList(),
+    val chanceCards: List<DrawnCardSummary> = emptyList(),
+    val propertiesUpgraded: List<UpgradedPropertySummary> = emptyList(),
+) {
+    val hasNotableActions: Boolean
+        get() = rentPaid.isNotEmpty() ||
+            propertiesBought.isNotEmpty() ||
+            chanceCards.isNotEmpty() ||
+            propertiesUpgraded.isNotEmpty()
+}
+
+data class OpponentRentRisk(
+    val tileIndex: Int,
+    val tileName: String,
+    val sectorCode: String,
+    val upgradeLevel: Int,
+    val ownerId: Int,
+    val ownerName: String,
+    val ownerPawn: PawnType,
+    val rentAmount: Int,
+    val creditsLeftAfterPurchase: Int,
+)
+
 data class GameUiState(
     val isGameStarted: Boolean = false,
     val turnNumber: Int = 1,
@@ -251,6 +373,9 @@ data class GameUiState(
     val cameraFocusTileIndex: Int? = null,
     val activeSaveSlotId: Int? = null,
     val saveSlots: Map<Int, SaveSlotSummary> = emptyMap(),
+    val currentTurnSummary: TurnSummary? = null,
+    val pendingTurnSummary: TurnSummary? = null,
+    val forceNextHumanRollToBuyableProperty: Boolean = false,
 ) {
     val currentPlayer: Player?
         get() = players.getOrNull(currentPlayerIndex)
@@ -266,4 +391,28 @@ data class GameUiState(
                 val ownership = ownerships[tile.index]
                 if (ownership?.ownerId == playerId) tile to ownership else null
             }
+
+    fun opponentRentRisksAfterPurchase(buyerId: Int, purchasePrice: Int): List<OpponentRentRisk> {
+        val buyer = players.firstOrNull { it.id == buyerId } ?: return emptyList()
+        val creditsAfterPurchase = buyer.cash - purchasePrice
+        return tiles.filterIsInstance<BoardTile.PropertyTile>()
+            .mapNotNull { prop ->
+                val ownership = ownerships[prop.index] ?: return@mapNotNull null
+                if (ownership.ownerId == buyerId) return@mapNotNull null
+                val owner = players.firstOrNull { it.id == ownership.ownerId && !it.isBankrupt } ?: return@mapNotNull null
+                val rent = prop.rentForLevel(ownership.upgradeLevel)
+                OpponentRentRisk(
+                    tileIndex = prop.index,
+                    tileName = prop.name,
+                    sectorCode = prop.sectorCode,
+                    upgradeLevel = ownership.upgradeLevel,
+                    ownerId = owner.id,
+                    ownerName = owner.name,
+                    ownerPawn = owner.pawn,
+                    rentAmount = rent,
+                    creditsLeftAfterPurchase = creditsAfterPurchase - rent,
+                )
+            }
+            .sortedWith(compareByDescending<OpponentRentRisk> { it.rentAmount }.thenBy { it.tileIndex })
+    }
 }

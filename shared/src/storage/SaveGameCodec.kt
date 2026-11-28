@@ -1,5 +1,6 @@
 package com.example.davidsmonopoly.storage
 
+import com.example.davidsmonopoly.model.AiPersonality
 import com.example.davidsmonopoly.model.PawnType
 import com.example.davidsmonopoly.model.Player
 import com.example.davidsmonopoly.model.PropertyOwnership
@@ -31,7 +32,7 @@ object SaveGameCodec {
         lines += "anomalyDeck=${snapshot.anomalyDeckIds.joinToString(",") { escape(it) }}"
 
         for (p in snapshot.players) {
-            lines += "player=${p.id}|${escape(p.name)}|${p.pawn.name}|${p.isAi}|${p.cash}|${p.position}|${p.inStasis}|${p.stasisTurns}|${p.stasisPassCount}|${p.isBankrupt}"
+            lines += "player=${p.id}|${escape(p.name)}|${p.pawn.name}|${p.isAi}|${p.cash}|${p.position}|${p.inStasis}|${p.stasisTurns}|${p.stasisPassCount}|${p.isBankrupt}|${p.aiPersonality.name}"
         }
 
         for (own in snapshot.ownerships.values.sortedBy { it.tileIndex }) {
@@ -73,11 +74,15 @@ object SaveGameCodec {
                     "player" -> {
                         val parts = value.split('|')
                         if (parts.size < 10) return null
+                        val personality = parts.getOrNull(10)
+                            ?.let { runCatching { AiPersonality.valueOf(it) }.getOrNull() }
+                            ?: AiPersonality.BALANCED
                         players += Player(
                             id = parts[0].toInt(),
                             name = unescape(parts[1]),
                             pawn = PawnType.valueOf(parts[2]),
                             isAi = parts[3].toBooleanStrict(),
+                            aiPersonality = personality,
                             cash = parts[4].toInt(),
                             position = parts[5].toInt(),
                             inStasis = parts[6].toBooleanStrict(),

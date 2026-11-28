@@ -45,12 +45,15 @@ fun App() {
                 onEndTurn = { viewModel.onEndTurnClicked() },
                 onInspectTile = { tileIdx -> viewModel.inspectTile(tileIdx) },
                 onCenterPlayer = { viewModel.requestCenterOnCurrentPlayer() },
+                onDismissTurnSummary = { viewModel.dismissTurnSummary() },
                 onQuickSave = { viewModel.quickSaveActiveSlot() },
                 onSaveSlot = { slotId -> viewModel.saveToSlot(slotId) },
                 onLoadSlot = { slotId -> viewModel.loadFromSlot(slotId) },
                 onDeleteSlot = { slotId -> viewModel.deleteSaveSlot(slotId) },
                 onSaveAndExit = { viewModel.saveAndReturnToSetup() },
                 onReturnToSetup = { viewModel.returnToSetup() },
+                isDesktopPlatform = getPlatform().isDesktop,
+                onToggleForceBuyableRoll = { viewModel.toggleForceNextRollToBuyableProperty() },
             )
         }
     }

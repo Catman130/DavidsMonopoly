@@ -56,6 +56,7 @@ import com.example.davidsmonopoly.model.GameUiState
 import com.example.davidsmonopoly.model.Player
 import com.example.davidsmonopoly.model.PropertyOwnership
 import com.example.davidsmonopoly.ui.components.PawnToken
+import com.example.davidsmonopoly.ui.components.PropertyIconArtwork
 import com.example.davidsmonopoly.ui.components.SafeAreaShieldIcon
 import com.example.davidsmonopoly.ui.theme.NebulaColors
 import kotlinx.coroutines.CoroutineScope
@@ -96,11 +97,13 @@ class BoardCameraState(
         }
     }
 
-    fun focusTile(tileIndex: Int, minZoom: Float = BoardGeometry.FOLLOW_PLAYER_ZOOM, durationMs: Int = 340) {
+    fun focusTile(tileIndex: Int, minZoom: Float? = null, durationMs: Int = 340) {
         val center = BoardGeometry.tileCenter(tileIndex)
-        val targetZoom = BoardGeometry.clampZoom(maxOf(zoomAnim.value, minZoom))
+        val targetZoom = minZoom?.let { BoardGeometry.clampZoom(maxOf(zoomAnim.value, it)) }
         scope.launch {
-            launch { zoomAnim.animateTo(targetZoom, tween(durationMs, easing = FastOutSlowInEasing)) }
+            if (targetZoom != null && zoomAnim.value < targetZoom - 0.02f) {
+                launch { zoomAnim.animateTo(targetZoom, tween(durationMs, easing = FastOutSlowInEasing)) }
+            }
             launch { cameraXAnim.animateTo(center.x, tween(durationMs, easing = FastOutSlowInEasing)) }
             launch { cameraYAnim.animateTo(center.y, tween(durationMs, easing = FastOutSlowInEasing)) }
         }
@@ -108,11 +111,7 @@ class BoardCameraState(
 
     fun followStepTo(target: Offset, durationMs: Int = 220) {
         val clamped = BoardGeometry.clampCameraTarget(target)
-        val targetZoom = BoardGeometry.clampZoom(maxOf(zoomAnim.value, BoardGeometry.FOLLOW_PLAYER_ZOOM))
         scope.launch {
-            if (zoomAnim.value < targetZoom - 0.02f) {
-                launch { zoomAnim.animateTo(targetZoom, tween(240, easing = FastOutSlowInEasing)) }
-            }
             launch { cameraXAnim.animateTo(clamped.x, tween(durationMs, easing = FastOutSlowInEasing)) }
             launch { cameraYAnim.animateTo(clamped.y, tween(durationMs, easing = FastOutSlowInEasing)) }
         }
@@ -168,11 +167,11 @@ fun MonopolyBoardView(
     val unitToPx = density.density
     val boardPx = BoardGeometry.BOARD_SIZE * unitToPx
 
-    // Focus camera on explicit requests (e.g., Center on Player button or new turn)
+    // Focus camera on explicit requests (e.g., Center on Player button or new turn), preserving current zoom
     LaunchedEffect(state.cameraFocusRequestId) {
         val targetTile = state.cameraFocusTileIndex ?: return@LaunchedEffect
         if (state.cameraFocusRequestId > 1L) {
-            cameraState.focusTile(targetTile, minZoom = BoardGeometry.FOLLOW_PLAYER_ZOOM)
+            cameraState.focusTile(targetTile)
         }
     }
 
@@ -242,7 +241,7 @@ fun MonopolyBoardView(
             val translationX = viewportSize.width / 2f - (cameraState.cameraX * unitToPx) * totalScale
             val translationY = viewportSize.height / 2f - (cameraState.cameraY * unitToPx) * totalScale
 
-            // Transformed virtual 1184dp x 1184dp sci-fi board anchored at TopStart (0,0)
+            // Transformed virtual 1430dp x 1430dp sci-fi board anchored at TopStart (0,0)
             Box(
                 modifier = Modifier
                     .wrapContentSize(align = Alignment.TopStart, unbounded = true)
@@ -279,6 +278,7 @@ fun MonopolyBoardView(
 
                 BoardTileCard(
                     tile = tile,
+                    side = bounds.side,
                     ownership = ownership,
                     owner = owner,
                     isHighlighted = isHighlighted,
@@ -356,6 +356,7 @@ private fun AnimatedBoardPawn(
 @Composable
 private fun BoardTileCard(
     tile: BoardTile,
+    side: TileSide,
     ownership: PropertyOwnership?,
     owner: Player?,
     isHighlighted: Boolean,
@@ -391,7 +392,7 @@ private fun BoardTileCard(
         border = BorderStroke(borderWidth, borderColor),
     ) {
         when (tile) {
-            is BoardTile.PropertyTile -> PropertyTileContent(tile, ownership, owner)
+            is BoardTile.PropertyTile -> PropertyTileContent(tile, side, ownership, owner)
             is BoardTile.SafeAreaTile -> SafeAreaTileContent(tile)
             is BoardTile.StartTile -> CornerTileContent(
                 badge = "START",
@@ -426,9 +427,14 @@ private fun BoardTileCard(
 @Composable
 private fun PropertyTileContent(
     tile: BoardTile.PropertyTile,
+    side: TileSide,
     ownership: PropertyOwnership?,
     owner: Player?,
 ) {
+    val isWideTile = side == TileSide.LEFT || side == TileSide.RIGHT
+    val headerHeight = if (isWideTile) 20.dp else 24.dp
+    val iconSize = if (isWideTile) 44.dp else 54.dp
+
     Column(
         modifier = Modifier.fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -439,7 +445,7 @@ private fun PropertyTileContent(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(22.dp)
+                .height(headerHeight)
                 .background(headerColor.copy(alpha = if (owner != null) 0.9f else 0.7f)),
             contentAlignment = Alignment.Center,
         ) {
@@ -460,13 +466,20 @@ private fun PropertyTileContent(
         Text(
             text = tile.shortName,
             color = NebulaColors.TextPrimary,
-            fontSize = 12.sp,
+            fontSize = if (isWideTile) 11.sp else 12.sp,
             fontWeight = FontWeight.SemiBold,
             textAlign = TextAlign.Center,
-            maxLines = 2,
-            lineHeight = 14.sp,
+            maxLines = if (isWideTile) 1 else 2,
+            lineHeight = if (isWideTile) 13.sp else 14.sp,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 4.dp),
+            modifier = Modifier.padding(horizontal = 5.dp),
+        )
+
+        // Centered custom sci-fi property icon artwork
+        PropertyIconArtwork(
+            iconType = tile.iconType,
+            accentColor = tile.iconType.defaultTint,
+            size = iconSize,
         )
 
         // Price or current Rent footer
@@ -480,10 +493,10 @@ private fun PropertyTileContent(
         Text(
             text = footerText,
             color = footerColor,
-            fontSize = 11.sp,
+            fontSize = if (isWideTile) 11.sp else 12.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
-            modifier = Modifier.padding(bottom = 5.dp),
+            modifier = Modifier.padding(bottom = if (isWideTile) 4.dp else 6.dp),
         )
     }
 }
