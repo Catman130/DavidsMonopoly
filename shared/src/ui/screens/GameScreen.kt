@@ -62,6 +62,7 @@ import com.example.davidsmonopoly.storage.SAVE_SLOT_COUNT
 import com.example.davidsmonopoly.ui.board.BoardCameraState
 import com.example.davidsmonopoly.ui.board.MonopolyBoardView
 import com.example.davidsmonopoly.ui.board.rememberBoardCameraState
+import com.example.davidsmonopoly.ui.components.BlackjackDialog
 import com.example.davidsmonopoly.ui.components.PawnToken
 import com.example.davidsmonopoly.ui.components.PropertyIconArtwork
 import com.example.davidsmonopoly.ui.components.QuantumDieView
@@ -92,6 +93,13 @@ fun GameScreen(
     onReturnToSetup: () -> Unit,
     isDesktopPlatform: Boolean = false,
     onToggleForceBuyableRoll: () -> Unit = {},
+    onOpenBlackjack: () -> Unit = {},
+    onStartBlackjackHand: (Int) -> Unit = {},
+    onBlackjackHit: () -> Unit = {},
+    onBlackjackStand: () -> Unit = {},
+    onBlackjackDoubleDown: () -> Unit = {},
+    onBlackjackSplit: () -> Unit = {},
+    onCloseBlackjack: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val cameraState = rememberBoardCameraState()
@@ -186,6 +194,7 @@ fun GameScreen(
                     onUsePass = onUsePass,
                     onEndTurn = onEndTurn,
                     onOpenUpgrades = { showUpgradeManager = true },
+                    onOpenBlackjack = onOpenBlackjack,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -305,7 +314,22 @@ fun GameScreen(
         )
     }
 
-    // 9. Victory Overlay
+    // 9. Orbital Blackjack Mini-Game Dialog (1 round per turn)
+    val blackjackSession = state.activeBlackjackSession
+    if (blackjackSession != null && currentPlayer != null) {
+        BlackjackDialog(
+            session = blackjackSession,
+            player = currentPlayer,
+            onDeal = onStartBlackjackHand,
+            onHit = onBlackjackHit,
+            onStand = onBlackjackStand,
+            onDoubleDown = onBlackjackDoubleDown,
+            onSplit = onBlackjackSplit,
+            onClose = onCloseBlackjack,
+        )
+    }
+
+    // 10. Victory Overlay
     val winner = state.winner
     if (state.turnPhase == TurnPhase.GAME_OVER && winner != null) {
         VictoryDialog(
@@ -556,11 +580,18 @@ private fun BottomActionDock(
     onUsePass: () -> Unit,
     onEndTurn: () -> Unit,
     onOpenUpgrades: () -> Unit,
+    onOpenBlackjack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val active = state.currentPlayer ?: return
     val ownedCount = state.propertiesOwnedBy(active.id).size
     val isHumanTurn = !active.isAi && state.turnPhase != TurnPhase.GAME_OVER
+    val canPlayBlackjack = isHumanTurn &&
+        !state.isMoving &&
+        !state.hasPlayedBlackjackThisTurn &&
+        state.activeBlackjackSession == null &&
+        active.cash >= 1 &&
+        (state.turnPhase == TurnPhase.AWAITING_ROLL || state.turnPhase == TurnPhase.TURN_COMPLETE)
 
     Surface(
         color = NebulaColors.SpaceSurface.copy(alpha = 0.95f),
@@ -608,81 +639,111 @@ private fun BottomActionDock(
                 }
             }
 
-            // Action Buttons Row
+            // Action Buttons Row (compact Roll button, once-per-turn Blackjack button, Sectors button)
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // Individual Property Upgrade Manager button
-                OutlinedButton(
-                    onClick = onOpenUpgrades,
-                    enabled = !state.isMoving,
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, NebulaColors.GoldUpgrade.copy(alpha = 0.7f)),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                ) {
-                    Text(
-                        text = "Sectors ($ownedCount)",
-                        color = NebulaColors.GoldUpgrade,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-
                 // Stasis escape helpers for human player
                 if (isHumanTurn && active.inStasis && state.turnPhase == TurnPhase.AWAITING_ROLL) {
                     if (active.stasisPassCount > 0) {
                         OutlinedButton(
                             onClick = onUsePass,
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(11.dp),
                             border = BorderStroke(1.dp, NebulaColors.CyanGlow),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                            modifier = Modifier.height(42.dp),
                         ) {
-                            Text("Pass (${active.stasisPassCount})", color = NebulaColors.CyanGlow, fontSize = 12.sp)
+                            Text("Pass (${active.stasisPassCount})", color = NebulaColors.CyanGlow, fontSize = 11.sp, maxLines = 1)
                         }
                     } else if (active.cash >= BoardCatalog.STASIS_BAIL_AMOUNT) {
                         OutlinedButton(
                             onClick = onPayBail,
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(11.dp),
                             border = BorderStroke(1.dp, NebulaColors.AlertRose),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                            modifier = Modifier.height(42.dp),
                         ) {
-                            Text("Bail ₵${BoardCatalog.STASIS_BAIL_AMOUNT}", color = NebulaColors.AlertRose, fontSize = 12.sp)
+                            Text("Bail ₵${BoardCatalog.STASIS_BAIL_AMOUNT}", color = NebulaColors.AlertRose, fontSize = 11.sp, maxLines = 1)
                         }
                     }
                 }
 
-                // Primary Turn Action Button
+                // Compact Primary Turn Action Button (Roll / End Turn)
                 val (primaryLabel, primaryEnabled, primaryColor, primaryAction) = when {
-                    active.isAi -> Quad("AI Pilot Active...", false, NebulaColors.AnomalyViolet) {}
+                    active.isAi -> Quad("AI Turn...", false, NebulaColors.AnomalyViolet) {}
                     state.isMoving -> Quad("Moving...", false, NebulaColors.CyanGlow) {}
                     state.turnPhase == TurnPhase.AWAITING_ROLL -> {
-                        val label = if (active.inStasis) "Roll Doubles" else "Roll Dice"
+                        val label = if (active.inStasis) "Roll 2×" else "Roll Dice"
                         Quad(label, true, NebulaColors.CyanGlow, onRollDice)
                     }
                     state.turnPhase == TurnPhase.TURN_COMPLETE -> Quad("End Turn", true, NebulaColors.SafeEmerald, onEndTurn)
-                    else -> Quad("Resolve Prompt", false, NebulaColors.SpaceSurfaceHigh) {}
+                    else -> Quad("Resolve", false, NebulaColors.SpaceSurfaceHigh) {}
                 }
 
                 Button(
                     onClick = primaryAction,
                     enabled = primaryEnabled,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(11.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = primaryColor,
                         contentColor = Color(0xFF041422),
                         disabledContainerColor = NebulaColors.SpaceSurfaceHigh,
                         disabledContentColor = NebulaColors.TextSecondary,
                     ),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                     modifier = Modifier
-                        .weight(1f)
-                        .height(44.dp),
+                        .weight(0.95f)
+                        .height(42.dp),
                 ) {
                     Text(
                         text = primaryLabel,
-                        fontSize = 14.sp,
+                        fontSize = 13.sp,
                         fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                    )
+                }
+
+                // Once-per-turn Orbital Blackjack button
+                OutlinedButton(
+                    onClick = onOpenBlackjack,
+                    enabled = canPlayBlackjack,
+                    shape = RoundedCornerShape(11.dp),
+                    border = BorderStroke(
+                        1.2.dp,
+                        if (canPlayBlackjack) NebulaColors.AnomalyViolet else NebulaColors.TileBorder.copy(alpha = 0.45f),
+                    ),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                    modifier = Modifier
+                        .weight(0.85f)
+                        .height(42.dp),
+                ) {
+                    Text(
+                        text = if (state.hasPlayedBlackjackThisTurn) "Blackjack ✓" else "Blackjack",
+                        color = if (canPlayBlackjack) NebulaColors.AnomalyViolet else NebulaColors.TextMuted,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
+                // Individual Property Upgrade Manager button
+                OutlinedButton(
+                    onClick = onOpenUpgrades,
+                    enabled = !state.isMoving,
+                    shape = RoundedCornerShape(11.dp),
+                    border = BorderStroke(1.dp, NebulaColors.GoldUpgrade.copy(alpha = 0.7f)),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                    modifier = Modifier.height(42.dp),
+                ) {
+                    Text(
+                        text = "Sectors ($ownedCount)",
+                        color = NebulaColors.GoldUpgrade,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
                     )
                 }
             }

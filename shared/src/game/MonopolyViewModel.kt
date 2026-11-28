@@ -45,7 +45,7 @@ class MonopolyViewModel(
 
     fun saveToSlot(slotId: Int): Boolean {
         val state = _uiState.value
-        if (!state.isGameStarted || state.isMoving) return false
+        if (!state.isGameStarted || state.isMoving || state.activeBlackjackSession != null) return false
         return persistToSlot(slotId, showNotice = "Saved to Slot $slotId")
     }
 
@@ -142,8 +142,48 @@ class MonopolyViewModel(
     fun onRollDiceClicked() {
         val state = _uiState.value
         val player = state.currentPlayer ?: return
-        if (state.isMoving || state.turnPhase != TurnPhase.AWAITING_ROLL || player.isAi) return
+        if (state.isMoving || state.activeBlackjackSession != null || state.turnPhase != TurnPhase.AWAITING_ROLL || player.isAi) return
         launchRollSequence(player.id)
+    }
+
+    fun onOpenBlackjack() {
+        val state = _uiState.value
+        val player = state.currentPlayer ?: return
+        _uiState.value = engine.openBlackjack(state, player.id)
+    }
+
+    fun onStartBlackjackHand(betAmount: Int) {
+        val state = _uiState.value
+        val player = state.currentPlayer ?: return
+        _uiState.value = engine.startBlackjackRound(state, player.id, betAmount)
+    }
+
+    fun onBlackjackHit() {
+        val state = _uiState.value
+        val player = state.currentPlayer ?: return
+        _uiState.value = engine.blackjackHit(state, player.id)
+    }
+
+    fun onBlackjackStand() {
+        val state = _uiState.value
+        val player = state.currentPlayer ?: return
+        _uiState.value = engine.blackjackStand(state, player.id)
+    }
+
+    fun onBlackjackDoubleDown() {
+        val state = _uiState.value
+        val player = state.currentPlayer ?: return
+        _uiState.value = engine.blackjackDoubleDown(state, player.id)
+    }
+
+    fun onBlackjackSplit() {
+        val state = _uiState.value
+        val player = state.currentPlayer ?: return
+        _uiState.value = engine.blackjackSplit(state, player.id)
+    }
+
+    fun onCloseBlackjack() {
+        _uiState.value = engine.closeBlackjack(_uiState.value)
     }
 
     fun onBuyOfferedProperty() {
@@ -187,7 +227,7 @@ class MonopolyViewModel(
     fun onEndTurnClicked() {
         val state = _uiState.value
         val player = state.currentPlayer ?: return
-        if (state.isMoving || state.turnPhase != TurnPhase.TURN_COMPLETE || player.isAi) return
+        if (state.isMoving || state.activeBlackjackSession != null || state.turnPhase != TurnPhase.TURN_COMPLETE || player.isAi) return
         _uiState.value = engine.advanceToNextPlayer(state)
         scheduleAiTurnIfNeeded()
     }

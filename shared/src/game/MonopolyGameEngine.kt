@@ -689,6 +689,8 @@ class MonopolyGameEngine(
             turnNumber = state.turnNumber + 1,
             currentPlayerIndex = nextIndex,
             hasRolledThisTurn = false,
+            hasPlayedBlackjackThisTurn = false,
+            activeBlackjackSession = null,
             offeredPropertyTileIndex = null,
             activeEventCard = null,
             turnPhase = TurnPhase.AWAITING_ROLL,
@@ -702,6 +704,137 @@ class MonopolyGameEngine(
             cameraFocusTileIndex = nextPlayer.position,
             currentTurnSummary = null,
             pendingTurnSummary = completedSummary,
+        )
+    }
+
+    fun openBlackjack(state: GameUiState, playerId: Int): GameUiState {
+        val player = state.players.firstOrNull { it.id == playerId } ?: return state
+        if (player.isAi || player.isBankrupt || player.cash < 1) return state
+        if (state.isMoving || state.hasPlayedBlackjackThisTurn || state.activeBlackjackSession != null) return state
+        if (state.turnPhase != TurnPhase.AWAITING_ROLL && state.turnPhase != TurnPhase.TURN_COMPLETE) return state
+        return state.copy(
+            activeBlackjackSession = BlackjackEngine.createBettingSession(player.id, player.name),
+        )
+    }
+
+    fun startBlackjackRound(
+        state: GameUiState,
+        playerId: Int,
+        betAmount: Int,
+        customDeck: List<PlayingCard>? = null,
+    ): GameUiState {
+        val session = state.activeBlackjackSession ?: return state
+        if (session.playerId != playerId || session.phase != BlackjackPhase.BETTING) return state
+        if (state.hasPlayedBlackjackThisTurn) return state
+        val player = state.players.firstOrNull { it.id == playerId } ?: return state
+        if (betAmount < 1 || betAmount > player.cash) return state
+
+        val dealt = BlackjackEngine.deal(
+            playerId = player.id,
+            playerName = player.name,
+            betAmount = betAmount,
+            random = random,
+            customDeck = customDeck,
+        )
+        val afterBetState = state.copy(
+            players = state.players.map {
+                if (it.id == playerId) it.copy(cash = it.cash - betAmount) else it
+            },
+            hasPlayedBlackjackThisTurn = true,
+            activeBlackjackSession = dealt,
+        )
+        return settleBlackjackIfResolved(afterBetState, playerId)
+    }
+
+    fun blackjackHit(state: GameUiState, playerId: Int): GameUiState {
+        val session = state.activeBlackjackSession ?: return state
+        if (session.playerId != playerId || session.phase != BlackjackPhase.PLAYER_TURN) return state
+        val result = BlackjackEngine.hit(session)
+        return settleBlackjackIfResolved(
+            state.copy(activeBlackjackSession = result.session),
+            playerId,
+        )
+    }
+
+    fun blackjackStand(state: GameUiState, playerId: Int): GameUiState {
+        val session = state.activeBlackjackSession ?: return state
+        if (session.playerId != playerId || session.phase != BlackjackPhase.PLAYER_TURN) return state
+        val result = BlackjackEngine.stand(session)
+        return settleBlackjackIfResolved(
+            state.copy(activeBlackjackSession = result.session),
+            playerId,
+        )
+    }
+
+    fun blackjackDoubleDown(state: GameUiState, playerId: Int): GameUiState {
+        val session = state.activeBlackjackSession ?: return state
+        if (session.playerId != playerId || session.phase != BlackjackPhase.PLAYER_TURN) return state
+        val player = state.players.firstOrNull { it.id == playerId } ?: return state
+        val result = BlackjackEngine.doubleDown(session, availableCash = player.cash)
+        if (result.additionalWager <= 0) return state
+
+        val updatedState = state.copy(
+            players = state.players.map {
+                if (it.id == playerId) it.copy(cash = it.cash - result.additionalWager) else it
+            },
+            activeBlackjackSession = result.session,
+        )
+        return settleBlackjackIfResolved(updatedState, playerId)
+    }
+
+    fun blackjackSplit(state: GameUiState, playerId: Int): GameUiState {
+        val session = state.activeBlackjackSession ?: return state
+        if (session.playerId != playerId || session.phase != BlackjackPhase.PLAYER_TURN) return state
+        val player = state.players.firstOrNull { it.id == playerId } ?: return state
+        val result = BlackjackEngine.split(session, availableCash = player.cash)
+        if (result.additionalWager <= 0) return state
+
+        val updatedState = state.copy(
+            players = state.players.map {
+                if (it.id == playerId) it.copy(cash = it.cash - result.additionalWager) else it
+            },
+            activeBlackjackSession = result.session,
+        )
+        return settleBlackjackIfResolved(updatedState, playerId)
+    }
+
+    fun closeBlackjack(state: GameUiState): GameUiState {
+        val session = state.activeBlackjackSession ?: return state
+        if (session.phase == BlackjackPhase.PLAYER_TURN) return state
+        return state.copy(activeBlackjackSession = null)
+    }
+
+    private fun settleBlackjackIfResolved(state: GameUiState, playerId: Int): GameUiState {
+        val session = state.activeBlackjackSession ?: return state
+        if (session.phase != BlackjackPhase.RESOLVED) return state
+        val player = state.players.firstOrNull { it.id == playerId } ?: return state
+
+        val updatedPlayers = if (session.totalPayout > 0) {
+            state.players.map {
+                if (it.id == playerId) it.copy(cash = it.cash + session.totalPayout) else it
+            }
+        } else {
+            state.players
+        }
+        val net = session.netProfit
+        val notice = when {
+            net > 0 -> "Blackjack +₵$net!"
+            net < 0 -> "Blackjack -₵${-net}"
+            else -> "Blackjack Push (₵0)"
+        }
+        val accent = when {
+            net > 0 -> Color(0xFF34D399)
+            net < 0 -> Color(0xFFFB7185)
+            else -> Color(0xFF38BDF8)
+        }
+        return appendLog(
+            state = state.copy(
+                players = updatedPlayers,
+                floatingNotice = notice,
+                statusBanner = "${player.name} — ${session.summaryText}",
+            ),
+            message = "${player.name} played Orbital Blackjack: ${session.summaryText}.",
+            accentColor = accent,
         )
     }
 
@@ -724,6 +857,7 @@ class MonopolyGameEngine(
             ownerships = state.ownerships,
             lastDice = state.lastDice,
             hasRolledThisTurn = state.hasRolledThisTurn,
+            hasPlayedBlackjackThisTurn = state.hasPlayedBlackjackThisTurn,
             turnPhase = safePhase,
             offeredPropertyTileIndex = state.offeredPropertyTileIndex,
             activeEventCardId = state.activeEventCard?.id,
@@ -774,6 +908,8 @@ class MonopolyGameEngine(
             ownerships = snapshot.ownerships,
             lastDice = snapshot.lastDice,
             hasRolledThisTurn = snapshot.hasRolledThisTurn,
+            hasPlayedBlackjackThisTurn = snapshot.hasPlayedBlackjackThisTurn,
+            activeBlackjackSession = null,
             turnPhase = restoredPhase,
             isMoving = false,
             activeEventCard = activeCard,

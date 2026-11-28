@@ -1,6 +1,7 @@
 package com.example.davidsmonopoly.model
 
 import androidx.compose.ui.graphics.Color
+import com.example.davidsmonopoly.game.BlackjackSession
 import com.example.davidsmonopoly.storage.SaveSlotSummary
 
 enum class PawnType(
@@ -376,6 +377,8 @@ data class GameUiState(
     val currentTurnSummary: TurnSummary? = null,
     val pendingTurnSummary: TurnSummary? = null,
     val forceNextHumanRollToBuyableProperty: Boolean = false,
+    val hasPlayedBlackjackThisTurn: Boolean = false,
+    val activeBlackjackSession: BlackjackSession? = null,
 ) {
     val currentPlayer: Player?
         get() = players.getOrNull(currentPlayerIndex)

@@ -54,6 +54,13 @@ fun App() {
                 onReturnToSetup = { viewModel.returnToSetup() },
                 isDesktopPlatform = getPlatform().isDesktop,
                 onToggleForceBuyableRoll = { viewModel.toggleForceNextRollToBuyableProperty() },
+                onOpenBlackjack = { viewModel.onOpenBlackjack() },
+                onStartBlackjackHand = { bet -> viewModel.onStartBlackjackHand(bet) },
+                onBlackjackHit = { viewModel.onBlackjackHit() },
+                onBlackjackStand = { viewModel.onBlackjackStand() },
+                onBlackjackDoubleDown = { viewModel.onBlackjackDoubleDown() },
+                onBlackjackSplit = { viewModel.onBlackjackSplit() },
+                onCloseBlackjack = { viewModel.onCloseBlackjack() },
             )
         }
     }

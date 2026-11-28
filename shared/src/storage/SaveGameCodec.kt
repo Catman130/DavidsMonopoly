@@ -23,6 +23,7 @@ object SaveGameCodec {
         lines += "currentPlayerIndex=${snapshot.currentPlayerIndex}"
         lines += "lastDice=${snapshot.lastDice.first},${snapshot.lastDice.second}"
         lines += "hasRolledThisTurn=${snapshot.hasRolledThisTurn}"
+        lines += "hasPlayedBlackjackThisTurn=${snapshot.hasPlayedBlackjackThisTurn}"
         lines += "turnPhase=${snapshot.turnPhase.name}"
         lines += "offeredPropertyTileIndex=${snapshot.offeredPropertyTileIndex ?: ""}"
         lines += "activeEventCardId=${escape(snapshot.activeEventCardId ?: "")}"
@@ -129,6 +130,7 @@ object SaveGameCodec {
             }
 
             val hasRolledThisTurn = fields["hasRolledThisTurn"]?.toBooleanStrictOrNull() ?: false
+            val hasPlayedBlackjackThisTurn = fields["hasPlayedBlackjackThisTurn"]?.toBooleanStrictOrNull() ?: false
             val turnPhase = fields["turnPhase"]?.let { runCatching { TurnPhase.valueOf(it) }.getOrNull() }
                 ?: TurnPhase.AWAITING_ROLL
             val offeredPropertyTileIndex = fields["offeredPropertyTileIndex"]?.takeIf { it.isNotEmpty() }?.toIntOrNull()
@@ -156,6 +158,7 @@ object SaveGameCodec {
                 ownerships = ownerships,
                 lastDice = lastDice,
                 hasRolledThisTurn = hasRolledThisTurn,
+                hasPlayedBlackjackThisTurn = hasPlayedBlackjackThisTurn,
                 turnPhase = turnPhase,
                 offeredPropertyTileIndex = offeredPropertyTileIndex,
                 activeEventCardId = activeEventCardId,

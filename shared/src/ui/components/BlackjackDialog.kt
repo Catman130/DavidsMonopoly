@@ -1,0 +1,666 @@
+package com.example.davidsmonopoly.ui.components
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.example.davidsmonopoly.game.BlackjackEngine
+import com.example.davidsmonopoly.game.BlackjackHand
+import com.example.davidsmonopoly.game.BlackjackHandOutcome
+import com.example.davidsmonopoly.game.BlackjackPhase
+import com.example.davidsmonopoly.game.BlackjackSession
+import com.example.davidsmonopoly.game.PlayingCard
+import com.example.davidsmonopoly.model.Player
+import com.example.davidsmonopoly.ui.theme.NebulaColors
+
+@Composable
+fun BlackjackDialog(
+    session: BlackjackSession,
+    player: Player,
+    onDeal: (Int) -> Unit,
+    onHit: () -> Unit,
+    onStand: () -> Unit,
+    onDoubleDown: () -> Unit,
+    onSplit: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val canDismiss = session.phase != BlackjackPhase.PLAYER_TURN
+
+    Dialog(
+        onDismissRequest = { if (canDismiss) onClose() },
+        properties = DialogProperties(
+            dismissOnBackPress = canDismiss,
+            dismissOnClickOutside = canDismiss,
+            usePlatformDefaultWidth = false,
+        ),
+    ) {
+        Surface(
+            color = NebulaColors.SpaceSurface,
+            shape = RoundedCornerShape(20.dp),
+            border = BorderStroke(2.dp, NebulaColors.AnomalyViolet),
+            modifier = Modifier
+                .fillMaxWidth(0.94f)
+                .widthIn(max = 520.dp)
+                .heightIn(max = 700.dp),
+        ) {
+            Column(
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                // Header
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column {
+                        Text(
+                            text = "NEBULA CASINO • 1 ROUND / TURN",
+                            color = NebulaColors.AnomalyViolet,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 1.3.sp,
+                        )
+                        Text(
+                            text = "Orbital Blackjack",
+                            color = NebulaColors.TextPrimary,
+                            fontSize = 21.sp,
+                            fontWeight = FontWeight.Black,
+                        )
+                    }
+                    Surface(
+                        color = NebulaColors.SpaceSurfaceHigh,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, NebulaColors.GoldUpgrade.copy(alpha = 0.55f)),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            horizontalAlignment = Alignment.End,
+                        ) {
+                            Text(
+                                text = "CREDITS",
+                                color = NebulaColors.TextSecondary,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = "₵${player.cash}",
+                                color = NebulaColors.GoldUpgrade,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                            )
+                        }
+                    }
+                }
+
+                when (session.phase) {
+                    BlackjackPhase.BETTING -> BlackjackBettingContent(
+                        availableCash = player.cash,
+                        onDeal = onDeal,
+                        onCancel = onClose,
+                    )
+
+                    BlackjackPhase.PLAYER_TURN, BlackjackPhase.RESOLVED -> BlackjackTableContent(
+                        session = session,
+                        availableCash = player.cash,
+                        onHit = onHit,
+                        onStand = onStand,
+                        onDoubleDown = onDoubleDown,
+                        onSplit = onSplit,
+                        onClose = onClose,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BlackjackBettingContent(
+    availableCash: Int,
+    onDeal: (Int) -> Unit,
+    onCancel: () -> Unit,
+) {
+    val defaultBet = BlackjackEngine.PRESET_BETS.firstOrNull { it <= availableCash } ?: availableCash.coerceAtLeast(1)
+    var betText by remember(availableCash) { mutableStateOf(defaultBet.toString()) }
+    val parsedBet = betText.toIntOrNull()
+    val isValidBet = parsedBet != null && parsedBet in 1..availableCash
+
+    Surface(
+        color = NebulaColors.SpaceSurfaceHigh,
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, NebulaColors.TileBorder),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = "PLACE YOUR WAGER",
+                color = NebulaColors.CyanGlow,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 1.sp,
+            )
+            Text(
+                text = "Blackjack pays 3:2 • Dealer stands on 17 • Double Down & Split pairs supported.",
+                color = NebulaColors.TextSecondary,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+            )
+
+            // Preset bet buttons: 10, 50, 100, 300
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                for (preset in BlackjackEngine.PRESET_BETS) {
+                    val affordable = availableCash >= preset
+                    val selected = parsedBet == preset
+                    FilterChip(
+                        selected = selected,
+                        enabled = affordable,
+                        onClick = { betText = preset.toString() },
+                        label = {
+                            Text(
+                                text = "₵$preset",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        },
+                        modifier = Modifier.weight(1f),
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = NebulaColors.GoldUpgrade.copy(alpha = 0.24f),
+                            selectedLabelColor = NebulaColors.GoldUpgrade,
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = affordable,
+                            selected = selected,
+                            borderColor = NebulaColors.TileBorder,
+                            selectedBorderColor = NebulaColors.GoldUpgrade,
+                        ),
+                    )
+                }
+            }
+
+            // Custom bet input + All-In quick button
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedTextField(
+                    value = betText,
+                    onValueChange = { raw ->
+                        val digits = raw.filter { it.isDigit() }.take(6)
+                        betText = digits
+                    },
+                    label = { Text("Custom Bet (₵1 – ₵$availableCash)") },
+                    prefix = { Text("₵", color = NebulaColors.GoldUpgrade, fontWeight = FontWeight.Bold) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    isError = betText.isNotEmpty() && !isValidBet,
+                    modifier = Modifier.weight(1f),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = NebulaColors.CyanGlow,
+                        unfocusedBorderColor = NebulaColors.TileBorder,
+                        focusedLabelColor = NebulaColors.CyanGlow,
+                        focusedTextColor = NebulaColors.TextPrimary,
+                        unfocusedTextColor = NebulaColors.TextPrimary,
+                    ),
+                )
+                OutlinedButton(
+                    onClick = { betText = availableCash.toString() },
+                    enabled = availableCash > 0,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, NebulaColors.AlertRose.copy(alpha = 0.7f)),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 14.dp),
+                ) {
+                    Text("Max", color = NebulaColors.AlertRose, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+
+            if (betText.isNotEmpty() && !isValidBet) {
+                Text(
+                    text = if ((parsedBet ?: 0) > availableCash) {
+                        "Bet cannot exceed your ₵$availableCash credits."
+                    } else {
+                        "Enter a bet of at least ₵1."
+                    },
+                    color = NebulaColors.AlertRose,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        OutlinedButton(
+            onClick = onCancel,
+            modifier = Modifier.weight(1f).height(44.dp),
+            shape = RoundedCornerShape(12.dp),
+        ) {
+            Text("Cancel", color = NebulaColors.TextSecondary, fontWeight = FontWeight.Bold)
+        }
+        Button(
+            onClick = { parsedBet?.let(onDeal) },
+            enabled = isValidBet,
+            modifier = Modifier.weight(1.3f).height(44.dp),
+            shape = RoundedCornerShape(12.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = NebulaColors.GoldUpgrade,
+                contentColor = Color(0xFF1F1300),
+            ),
+        ) {
+            Text(
+                text = if (isValidBet) "Deal ₵$parsedBet" else "Deal Cards",
+                fontWeight = FontWeight.ExtraBold,
+            )
+        }
+    }
+}
+
+@Composable
+private fun BlackjackTableContent(
+    session: BlackjackSession,
+    availableCash: Int,
+    onHit: () -> Unit,
+    onStand: () -> Unit,
+    onDoubleDown: () -> Unit,
+    onSplit: () -> Unit,
+    onClose: () -> Unit,
+) {
+    // Dealer area
+    Surface(
+        color = Color(0xFF0A1426),
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, NebulaColors.TileBorder),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "DEALER",
+                    color = NebulaColors.TextSecondary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 1.sp,
+                )
+                ScorePill(
+                    text = if (session.dealerHoleCardHidden) {
+                        "${session.dealerVisibleEvaluation.total} + ?"
+                    } else {
+                        session.dealerVisibleEvaluation.displayLabel
+                    },
+                    accent = if (!session.dealerHoleCardHidden && session.dealerVisibleEvaluation.total > 21) {
+                        NebulaColors.SafeEmerald
+                    } else {
+                        NebulaColors.TextSecondary
+                    },
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                session.dealerCards.forEachIndexed { idx, card ->
+                    val faceDown = idx == 1 && session.dealerHoleCardHidden
+                    PlayingCardView(card = card, faceDown = faceDown)
+                }
+            }
+        }
+    }
+
+    // Player hands area (supports 1 to 4 split hands cleanly)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        session.hands.forEachIndexed { idx, hand ->
+            val isActive = session.phase == BlackjackPhase.PLAYER_TURN && idx == session.activeHandIndex
+            PlayerHandCardTray(
+                handIndex = idx,
+                totalHands = session.hands.size,
+                hand = hand,
+                isActive = isActive,
+            )
+        }
+    }
+
+    if (session.phase == BlackjackPhase.PLAYER_TURN) {
+        val activeHand = session.activeHand
+        val canDouble = session.canDoubleActiveHand(availableCash)
+        val canSplit = session.canSplitActiveHand(availableCash)
+        val extraCost = activeHand?.wager ?: 0
+
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Button(
+                    onClick = onHit,
+                    modifier = Modifier.weight(1f).height(44.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = NebulaColors.CyanGlow,
+                        contentColor = Color(0xFF041422),
+                    ),
+                ) {
+                    Text("Hit", fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
+                }
+                Button(
+                    onClick = onStand,
+                    modifier = Modifier.weight(1f).height(44.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = NebulaColors.SafeEmerald,
+                        contentColor = Color(0xFF032117),
+                    ),
+                ) {
+                    Text("Stand", fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
+                }
+            }
+
+            // Double Down & Split controls
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedButton(
+                    onClick = onDoubleDown,
+                    enabled = canDouble,
+                    modifier = Modifier.weight(1f).height(40.dp),
+                    shape = RoundedCornerShape(11.dp),
+                    border = BorderStroke(
+                        1.dp,
+                        if (canDouble) NebulaColors.GoldUpgrade else NebulaColors.TileBorder.copy(alpha = 0.45f),
+                    ),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        text = if (canDouble) "Double (+₵$extraCost)" else "Double",
+                        color = if (canDouble) NebulaColors.GoldUpgrade else NebulaColors.TextMuted,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+                OutlinedButton(
+                    onClick = onSplit,
+                    enabled = canSplit,
+                    modifier = Modifier.weight(1f).height(40.dp),
+                    shape = RoundedCornerShape(11.dp),
+                    border = BorderStroke(
+                        1.dp,
+                        if (canSplit) NebulaColors.AnomalyViolet else NebulaColors.TileBorder.copy(alpha = 0.45f),
+                    ),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        text = if (canSplit) "Split (+₵$extraCost)" else "Split",
+                        color = if (canSplit) NebulaColors.AnomalyViolet else NebulaColors.TextMuted,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+        }
+    } else {
+        // Resolved Outcome Banner + Back to Board button
+        val net = session.netProfit
+        val bannerColor = when {
+            net > 0 -> NebulaColors.SafeEmerald
+            net < 0 -> NebulaColors.AlertRose
+            else -> NebulaColors.CyanGlow
+        }
+        Surface(
+            color = bannerColor.copy(alpha = 0.14f),
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.5.dp, bannerColor),
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = session.summaryText,
+                    color = bannerColor,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    textAlign = TextAlign.Center,
+                )
+                Text(
+                    text = "Wagered ₵${session.totalWagered} • Returned ₵${session.totalPayout}",
+                    color = NebulaColors.TextSecondary,
+                    fontSize = 11.sp,
+                )
+            }
+        }
+
+        Button(
+            onClick = onClose,
+            modifier = Modifier.fillMaxWidth().height(44.dp),
+            shape = RoundedCornerShape(12.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = NebulaColors.CyanGlow,
+                contentColor = Color(0xFF041422),
+            ),
+        ) {
+            Text("Back to Board", fontWeight = FontWeight.ExtraBold)
+        }
+    }
+}
+
+@Composable
+private fun PlayerHandCardTray(
+    handIndex: Int,
+    totalHands: Int,
+    hand: BlackjackHand,
+    isActive: Boolean,
+) {
+    val outcomeColor = when (hand.outcome) {
+        BlackjackHandOutcome.BLACKJACK -> NebulaColors.GoldUpgrade
+        BlackjackHandOutcome.WIN -> NebulaColors.SafeEmerald
+        BlackjackHandOutcome.PUSH -> NebulaColors.CyanGlow
+        BlackjackHandOutcome.BUST, BlackjackHandOutcome.LOSE -> NebulaColors.AlertRose
+        null -> if (isActive) NebulaColors.CyanGlow else NebulaColors.TileBorder
+    }
+
+    Surface(
+        color = if (isActive) Color(0xFF132445) else NebulaColors.SpaceSurfaceHigh,
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(if (isActive) 2.dp else 1.dp, outcomeColor),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = if (totalHands > 1) "HAND ${handIndex + 1}" else "YOUR HAND",
+                        color = if (isActive) NebulaColors.CyanGlow else NebulaColors.TextPrimary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 0.8.sp,
+                    )
+                    Text(
+                        text = buildString {
+                            append("₵${hand.wager}")
+                            if (hand.isDoubled) append(" (2×)")
+                        },
+                        color = NebulaColors.GoldUpgrade,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    hand.outcome?.let { out ->
+                        ScorePill(text = out.label, accent = outcomeColor)
+                    }
+                    ScorePill(
+                        text = hand.evaluation.displayLabel,
+                        accent = if (hand.isBust) NebulaColors.AlertRose else NebulaColors.CyanGlow,
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                for (card in hand.cards) {
+                    PlayingCardView(card = card, faceDown = false)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayingCardView(
+    card: PlayingCard,
+    faceDown: Boolean,
+) {
+    if (faceDown) {
+        Surface(
+            modifier = Modifier.size(width = 56.dp, height = 78.dp),
+            shape = RoundedCornerShape(9.dp),
+            border = BorderStroke(1.5.dp, NebulaColors.AnomalyViolet),
+            color = Color(0xFF1A163B),
+        ) {
+            Box(
+                modifier = Modifier
+                    .background(
+                        Brush.linearGradient(
+                            colors = listOf(Color(0xFF23194D), Color(0xFF0E1B38)),
+                        ),
+                    )
+                    .padding(6.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "✦",
+                    color = NebulaColors.AnomalyViolet,
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+        }
+        return
+    }
+
+    val suitColor = if (card.suit.isRed) Color(0xFFE11D48) else Color(0xFF0F172A)
+    Surface(
+        modifier = Modifier.size(width = 56.dp, height = 78.dp),
+        shape = RoundedCornerShape(9.dp),
+        border = BorderStroke(1.5.dp, NebulaColors.CyanGlow.copy(alpha = 0.7f)),
+        color = Color(0xFFF8FAFC),
+        shadowElevation = 3.dp,
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 5.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = card.rank.label,
+                color = suitColor,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Black,
+                lineHeight = 14.sp,
+            )
+            Text(
+                text = card.suit.symbol,
+                color = suitColor,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(2.dp))
+        }
+    }
+}
+
+@Composable
+private fun ScorePill(
+    text: String,
+    accent: Color,
+) {
+    Surface(
+        color = accent.copy(alpha = 0.16f),
+        shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.65f)),
+    ) {
+        Text(
+            text = text,
+            color = accent,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.ExtraBold,
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+        )
+    }
+}

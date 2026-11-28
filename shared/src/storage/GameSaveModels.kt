@@ -17,6 +17,7 @@ data class SavedGameSnapshot(
     val ownerships: Map<Int, PropertyOwnership>,
     val lastDice: Pair<Int, Int>,
     val hasRolledThisTurn: Boolean,
+    val hasPlayedBlackjackThisTurn: Boolean = false,
     val turnPhase: TurnPhase,
     val offeredPropertyTileIndex: Int?,
     val activeEventCardId: String?,
