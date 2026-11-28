@@ -1,0 +1,1487 @@
+package com.example.davidsmonopoly.ui.screens
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import com.example.davidsmonopoly.data.BoardCatalog
+import com.example.davidsmonopoly.model.BoardTile
+import com.example.davidsmonopoly.model.EventCard
+import com.example.davidsmonopoly.model.EventDeckType
+import com.example.davidsmonopoly.model.GameUiState
+import com.example.davidsmonopoly.model.Player
+import com.example.davidsmonopoly.model.PropertyOwnership
+import com.example.davidsmonopoly.model.TurnPhase
+import com.example.davidsmonopoly.storage.SAVE_SLOT_COUNT
+import com.example.davidsmonopoly.ui.board.BoardCameraState
+import com.example.davidsmonopoly.ui.board.MonopolyBoardView
+import com.example.davidsmonopoly.ui.board.rememberBoardCameraState
+import com.example.davidsmonopoly.ui.components.PawnToken
+import com.example.davidsmonopoly.ui.components.QuantumDieView
+import com.example.davidsmonopoly.ui.components.SafeAreaShieldIcon
+import com.example.davidsmonopoly.ui.theme.NebulaColors
+import kotlin.math.roundToInt
+
+@Composable
+fun GameScreen(
+    state: GameUiState,
+    onRollDice: () -> Unit,
+    onPayBail: () -> Unit,
+    onUsePass: () -> Unit,
+    onBuyProperty: () -> Unit,
+    onDeclineProperty: () -> Unit,
+    onConfirmEventCard: () -> Unit,
+    onUpgradeProperty: (Int) -> Unit,
+    onDowngradeProperty: (Int) -> Unit,
+    onEndTurn: () -> Unit,
+    onInspectTile: (Int?) -> Unit,
+    onCenterPlayer: () -> Unit,
+    onQuickSave: () -> Unit = {},
+    onSaveSlot: (Int) -> Unit = {},
+    onLoadSlot: (Int) -> Unit = {},
+    onDeleteSlot: (Int) -> Unit = {},
+    onSaveAndExit: () -> Unit = {},
+    onReturnToSetup: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val cameraState = rememberBoardCameraState()
+    var showUpgradeManager by remember { mutableStateOf(false) }
+    var showLogDialog by remember { mutableStateOf(false) }
+    var showSaveMenuDialog by remember { mutableStateOf(false) }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(NebulaColors.DeepSpace),
+    ) {
+        // 1. Full-bleed interactive zoomable/pannable Sci-Fi Board
+        MonopolyBoardView(
+            state = state,
+            cameraState = cameraState,
+            onTileTapped = { tileIdx -> onInspectTile(tileIdx) },
+            modifier = Modifier.fillMaxSize(),
+        )
+
+        // 2. Safe-area HUD Overlay (Top player roster, Bottom camera controls & action dock)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .safeDrawingPadding(),
+        ) {
+            // Top Player Roster & Utility Bar
+            TopHudBar(
+                state = state,
+                onPlayerChipClick = { player -> cameraState.focusTile(player.position) },
+                onShowLog = { showLogDialog = true },
+                onQuickSave = onQuickSave,
+                onOpenMenu = { showSaveMenuDialog = true },
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+            )
+
+            // Floating Event Notice Pill (e.g., "+₵200 Launchpad Bonus!" or "Safe Area — No Rent")
+            AnimatedVisibility(
+                visible = state.floatingNotice != null,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 74.dp),
+            ) {
+                state.floatingNotice?.let { notice ->
+                    Surface(
+                        color = NebulaColors.SpaceSurfaceHigh.copy(alpha = 0.94f),
+                        shape = RoundedCornerShape(20.dp),
+                        border = BorderStroke(1.5.dp, NebulaColors.CyanGlow),
+                        shadowElevation = 6.dp,
+                    ) {
+                        Text(
+                            text = notice,
+                            color = NebulaColors.TextPrimary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp),
+                        )
+                    }
+                }
+            }
+
+            // Bottom Stack: Map Zoom/Pan Controls Pill + Bottom Command Dock (zero overlap with board tiles)
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                MapCameraControlPanel(
+                    cameraState = cameraState,
+                    isAutoFollowing = state.isMoving,
+                    onCenterPlayer = {
+                        onCenterPlayer()
+                        state.currentPlayer?.let { cameraState.focusTile(it.position) }
+                    },
+                )
+
+                BottomActionDock(
+                    state = state,
+                    onRollDice = onRollDice,
+                    onPayBail = onPayBail,
+                    onUsePass = onUsePass,
+                    onEndTurn = onEndTurn,
+                    onOpenUpgrades = { showUpgradeManager = true },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    }
+
+    // --- Contextual Dialogs ---
+
+    val currentPlayer = state.currentPlayer
+
+    // 1. Property Purchase Offer Dialog (for human players)
+    val offeredIdx = state.offeredPropertyTileIndex
+    if (state.turnPhase == TurnPhase.OFFER_PURCHASE && offeredIdx != null && currentPlayer != null && !currentPlayer.isAi) {
+        val tile = state.tiles.getOrNull(offeredIdx) as? BoardTile.PropertyTile
+        if (tile != null) {
+            PurchaseOfferDialog(
+                tile = tile,
+                player = currentPlayer,
+                onBuy = onBuyProperty,
+                onPass = onDeclineProperty,
+            )
+        }
+    }
+
+    // 2. Event Card Dialog (Signal / Anomaly)
+    val activeCard = state.activeEventCard
+    if (state.turnPhase == TurnPhase.SHOWING_EVENT_CARD && activeCard != null && currentPlayer != null) {
+        EventCardDialog(
+            card = activeCard,
+            player = currentPlayer,
+            isAiTurn = currentPlayer.isAi,
+            onContinue = onConfirmEventCard,
+        )
+    }
+
+    // 3. Individual Property Upgrades Manager
+    if (showUpgradeManager && currentPlayer != null) {
+        PropertyUpgradeManagerDialog(
+            state = state,
+            player = currentPlayer,
+            canModify = !state.isMoving && !currentPlayer.isAi && state.turnPhase != TurnPhase.GAME_OVER,
+            onUpgrade = onUpgradeProperty,
+            onDowngrade = onDowngradeProperty,
+            onFocusTile = { tileIdx ->
+                showUpgradeManager = false
+                cameraState.focusTile(tileIdx)
+            },
+            onDismiss = { showUpgradeManager = false },
+        )
+    }
+
+    // 4. Board Tile Inspector Dialog (tapping any tile on the board)
+    val inspectIdx = state.selectedInspectTileIndex
+    if (inspectIdx != null) {
+        val tile = state.tiles.getOrNull(inspectIdx)
+        if (tile != null) {
+            TileInspectorDialog(
+                tile = tile,
+                state = state,
+                onUpgrade = { onUpgradeProperty(tile.index) },
+                onDowngrade = { onDowngradeProperty(tile.index) },
+                onDismiss = { onInspectTile(null) },
+            )
+        }
+    }
+
+    // 5. Mission Log Dialog
+    if (showLogDialog) {
+        MissionLogDialog(
+            state = state,
+            onDismiss = { showLogDialog = false },
+        )
+    }
+
+    // 6. Save Slots & Mission Menu Dialog
+    if (showSaveMenuDialog) {
+        SaveSlotsMenuDialog(
+            state = state,
+            onSaveSlot = { slotId -> onSaveSlot(slotId) },
+            onLoadSlot = { slotId ->
+                showSaveMenuDialog = false
+                onLoadSlot(slotId)
+            },
+            onDeleteSlot = { slotId -> onDeleteSlot(slotId) },
+            onSaveAndExit = {
+                showSaveMenuDialog = false
+                onSaveAndExit()
+            },
+            onExitWithoutSaving = {
+                showSaveMenuDialog = false
+                onReturnToSetup()
+            },
+            onDismiss = { showSaveMenuDialog = false },
+        )
+    }
+
+    // 7. Victory Overlay
+    val winner = state.winner
+    if (state.turnPhase == TurnPhase.GAME_OVER && winner != null) {
+        VictoryDialog(
+            winner = winner,
+            state = state,
+            onNewGame = onReturnToSetup,
+        )
+    }
+}
+
+@Composable
+private fun TopHudBar(
+    state: GameUiState,
+    onPlayerChipClick: (Player) -> Unit,
+    onShowLog: () -> Unit,
+    onQuickSave: () -> Unit,
+    onOpenMenu: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        // Scrollable player chips
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            state.players.forEachIndexed { idx, player ->
+                val isCurrent = idx == state.currentPlayerIndex
+                val ownedCount = state.ownerships.values.count { it.ownerId == player.id }
+                Surface(
+                    color = if (isCurrent) {
+                        NebulaColors.SpaceSurfaceHigh.copy(alpha = 0.96f)
+                    } else {
+                        NebulaColors.SpaceSurface.copy(alpha = 0.88f)
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(
+                        width = if (isCurrent) 2.dp else 1.dp,
+                        color = when {
+                            player.isBankrupt -> NebulaColors.TextMuted.copy(alpha = 0.4f)
+                            isCurrent -> player.pawn.color
+                            else -> NebulaColors.TileBorder
+                        },
+                    ),
+                    modifier = Modifier.clickable { onPlayerChipClick(player) },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    ) {
+                        PawnToken(pawn = player.pawn, size = 28.dp, highlighted = isCurrent)
+                        Column {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(
+                                    text = player.name,
+                                    color = if (player.isBankrupt) NebulaColors.TextMuted else NebulaColors.TextPrimary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (player.isAi) {
+                                    Text(
+                                        text = "AI",
+                                        color = NebulaColors.AnomalyViolet,
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                    )
+                                }
+                            }
+                            Text(
+                                text = when {
+                                    player.isBankrupt -> "BANKRUPT"
+                                    player.inStasis -> "₵${player.cash} • STASIS"
+                                    else -> "₵${player.cash} • ${ownedCount}S"
+                                },
+                                color = when {
+                                    player.isBankrupt -> NebulaColors.AlertRose
+                                    player.inStasis -> NebulaColors.AlertRose
+                                    else -> NebulaColors.GoldUpgrade
+                                },
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Log button
+        HudMiniButton(label = "LOG", onClick = onShowLog)
+        // Quick-Save button (appears once saved to or loaded from a slot)
+        val activeSlotId = state.activeSaveSlotId
+        if (activeSlotId != null) {
+            HudMiniButton(
+                label = "SAVE S$activeSlotId",
+                accent = NebulaColors.SafeEmerald,
+                enabled = !state.isMoving,
+                onClick = onQuickSave,
+            )
+        }
+        // Save Slots & Mission Menu button
+        HudMiniButton(
+            label = "SLOTS",
+            accent = NebulaColors.CyanGlow,
+            onClick = onOpenMenu,
+        )
+    }
+}
+
+@Composable
+private fun HudMiniButton(
+    label: String,
+    accent: Color = NebulaColors.CyanGlow,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    val effectiveAccent = if (enabled) accent else accent.copy(alpha = 0.4f)
+    Surface(
+        color = NebulaColors.SpaceSurface.copy(alpha = 0.92f),
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(1.dp, effectiveAccent.copy(alpha = 0.55f)),
+        modifier = Modifier.clickable(enabled = enabled, onClick = onClick),
+    ) {
+        Text(
+            text = label,
+            color = effectiveAccent,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.ExtraBold,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+        )
+    }
+}
+
+@Composable
+private fun MapCameraControlPanel(
+    cameraState: BoardCameraState,
+    isAutoFollowing: Boolean,
+    onCenterPlayer: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val zoomPercent = (cameraState.zoom * 100f).roundToInt()
+    Surface(
+        color = NebulaColors.SpaceSurface.copy(alpha = 0.92f),
+        shape = RoundedCornerShape(22.dp),
+        border = BorderStroke(1.dp, NebulaColors.TileBorder),
+        shadowElevation = 4.dp,
+        modifier = modifier,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            CameraControlButton(
+                label = "−",
+                enabled = !isAutoFollowing,
+                onClick = { cameraState.zoomOut() },
+            )
+            Text(
+                text = "${zoomPercent}%",
+                color = NebulaColors.TextSecondary,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.widthIn(min = 38.dp),
+                textAlign = TextAlign.Center,
+            )
+            CameraControlButton(
+                label = "+",
+                enabled = !isAutoFollowing,
+                onClick = { cameraState.zoomIn() },
+            )
+            Box(
+                modifier = Modifier
+                    .width(1.dp)
+                    .height(22.dp)
+                    .background(NebulaColors.TileBorder),
+            )
+            CameraControlButton(
+                label = "FIT",
+                fontSize = 10,
+                enabled = !isAutoFollowing,
+                onClick = { cameraState.fitBoard() },
+            )
+            CameraControlButton(
+                label = "◎",
+                accent = NebulaColors.CyanGlow,
+                enabled = !isAutoFollowing,
+                onClick = onCenterPlayer,
+            )
+        }
+    }
+}
+
+@Composable
+private fun CameraControlButton(
+    label: String,
+    fontSize: Int = 18,
+    accent: Color = NebulaColors.TextPrimary,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    Surface(
+        color = if (enabled) NebulaColors.SpaceSurfaceHigh else NebulaColors.DeepSpace.copy(alpha = 0.5f),
+        shape = CircleShape,
+        border = BorderStroke(1.dp, if (enabled) NebulaColors.TileBorder else NebulaColors.TileBorder.copy(alpha = 0.3f)),
+        modifier = Modifier
+            .size(38.dp)
+            .clickable(enabled = enabled, onClick = onClick),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(
+                text = label,
+                color = if (enabled) accent else NebulaColors.TextMuted,
+                fontSize = fontSize.sp,
+                fontWeight = FontWeight.ExtraBold,
+            )
+        }
+    }
+}
+
+@Composable
+private fun BottomActionDock(
+    state: GameUiState,
+    onRollDice: () -> Unit,
+    onPayBail: () -> Unit,
+    onUsePass: () -> Unit,
+    onEndTurn: () -> Unit,
+    onOpenUpgrades: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val active = state.currentPlayer ?: return
+    val ownedCount = state.propertiesOwnedBy(active.id).size
+    val isHumanTurn = !active.isAi && state.turnPhase != TurnPhase.GAME_OVER
+
+    Surface(
+        color = NebulaColors.SpaceSurface.copy(alpha = 0.95f),
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.5.dp, active.pawn.color.copy(alpha = 0.65f)),
+        shadowElevation = 8.dp,
+        modifier = modifier.widthIn(max = 720.dp),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            // Status line + Dice display
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (state.isMoving) {
+                            "TRACKING ${active.name.uppercase()}..."
+                        } else {
+                            "${active.name.uppercase()}'S COMMAND"
+                        },
+                        color = active.pawn.accentColor,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 1.sp,
+                    )
+                    Text(
+                        text = state.statusBanner,
+                        color = NebulaColors.TextPrimary,
+                        fontSize = 13.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
+                Spacer(Modifier.width(10.dp))
+
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    QuantumDieView(value = state.lastDice.first, size = 34.dp, accentColor = active.pawn.color)
+                    QuantumDieView(value = state.lastDice.second, size = 34.dp, accentColor = active.pawn.color)
+                }
+            }
+
+            // Action Buttons Row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // Individual Property Upgrade Manager button
+                OutlinedButton(
+                    onClick = onOpenUpgrades,
+                    enabled = !state.isMoving,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, NebulaColors.GoldUpgrade.copy(alpha = 0.7f)),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                ) {
+                    Text(
+                        text = "Sectors ($ownedCount)",
+                        color = NebulaColors.GoldUpgrade,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+
+                // Stasis escape helpers for human player
+                if (isHumanTurn && active.inStasis && state.turnPhase == TurnPhase.AWAITING_ROLL) {
+                    if (active.stasisPassCount > 0) {
+                        OutlinedButton(
+                            onClick = onUsePass,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, NebulaColors.CyanGlow),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                        ) {
+                            Text("Pass (${active.stasisPassCount})", color = NebulaColors.CyanGlow, fontSize = 12.sp)
+                        }
+                    } else if (active.cash >= BoardCatalog.STASIS_BAIL_AMOUNT) {
+                        OutlinedButton(
+                            onClick = onPayBail,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, NebulaColors.AlertRose),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                        ) {
+                            Text("Bail ₵${BoardCatalog.STASIS_BAIL_AMOUNT}", color = NebulaColors.AlertRose, fontSize = 12.sp)
+                        }
+                    }
+                }
+
+                // Primary Turn Action Button
+                val (primaryLabel, primaryEnabled, primaryColor, primaryAction) = when {
+                    active.isAi -> Quad("AI Pilot Active...", false, NebulaColors.AnomalyViolet) {}
+                    state.isMoving -> Quad("Moving...", false, NebulaColors.CyanGlow) {}
+                    state.turnPhase == TurnPhase.AWAITING_ROLL -> {
+                        val label = if (active.inStasis) "Roll Doubles" else "Roll Dice"
+                        Quad(label, true, NebulaColors.CyanGlow, onRollDice)
+                    }
+                    state.turnPhase == TurnPhase.TURN_COMPLETE -> Quad("End Turn", true, NebulaColors.SafeEmerald, onEndTurn)
+                    else -> Quad("Resolve Prompt", false, NebulaColors.SpaceSurfaceHigh) {}
+                }
+
+                Button(
+                    onClick = primaryAction,
+                    enabled = primaryEnabled,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = primaryColor,
+                        contentColor = Color(0xFF041422),
+                        disabledContainerColor = NebulaColors.SpaceSurfaceHigh,
+                        disabledContentColor = NebulaColors.TextSecondary,
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp),
+                ) {
+                    Text(
+                        text = primaryLabel,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                    )
+                }
+            }
+        }
+    }
+}
+
+private data class Quad(
+    val label: String,
+    val enabled: Boolean,
+    val color: Color,
+    val action: () -> Unit,
+)
+
+@Composable
+private fun PurchaseOfferDialog(
+    tile: BoardTile.PropertyTile,
+    player: Player,
+    onBuy: () -> Unit,
+    onPass: () -> Unit,
+) {
+    Dialog(onDismissRequest = {}) {
+        Surface(
+            color = NebulaColors.SpaceSurface,
+            shape = RoundedCornerShape(18.dp),
+            border = BorderStroke(2.dp, NebulaColors.CyanGlow),
+        ) {
+            Column(
+                modifier = Modifier.padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = "UNCLAIMED SECTOR • ${tile.sectorCode}",
+                    color = NebulaColors.CyanGlow,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 1.2.sp,
+                )
+                Text(
+                    text = tile.name,
+                    color = NebulaColors.TextPrimary,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Black,
+                )
+                Text(
+                    text = "Standalone sector — upgrade individually anytime after purchase without needing any color set!",
+                    color = NebulaColors.TextSecondary,
+                    fontSize = 12.sp,
+                )
+
+                Surface(
+                    color = NebulaColors.SpaceSurfaceHigh,
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        StatRow("Acquisition Cost", "₵${tile.purchasePrice}", NebulaColors.CyanGlow)
+                        StatRow("Individual Upgrade Cost", "₵${tile.upgradeCost} / level", NebulaColors.GoldUpgrade)
+                        StatRow("Base Rent (Lv.0)", "₵${tile.rentForLevel(0)}", NebulaColors.TextPrimary)
+                        StatRow("Max Rent (Lv.5 Star Citadel)", "₵${tile.rentForLevel(5)}", NebulaColors.SafeEmerald)
+                        StatRow("Your Credits After", "₵${player.cash - tile.purchasePrice}", NebulaColors.TextSecondary)
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = onPass,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp),
+                    ) {
+                        Text("Skip", color = NebulaColors.TextSecondary)
+                    }
+                    Button(
+                        onClick = onBuy,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = NebulaColors.CyanGlow,
+                            contentColor = Color(0xFF041422),
+                        ),
+                    ) {
+                        Text("Buy ₵${tile.purchasePrice}", fontWeight = FontWeight.ExtraBold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EventCardDialog(
+    card: EventCard,
+    player: Player,
+    isAiTurn: Boolean,
+    onContinue: () -> Unit,
+) {
+    val accent = when (card.deckType) {
+        EventDeckType.SIGNAL -> NebulaColors.SignalBlue
+        EventDeckType.ANOMALY -> NebulaColors.AnomalyViolet
+    }
+    Dialog(onDismissRequest = {}) {
+        Surface(
+            color = NebulaColors.SpaceSurface,
+            shape = RoundedCornerShape(18.dp),
+            border = BorderStroke(2.dp, accent),
+        ) {
+            Column(
+                modifier = Modifier.padding(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = card.deckType.displayName.uppercase(),
+                    color = accent,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 1.5.sp,
+                )
+                Text(
+                    text = card.title,
+                    color = NebulaColors.TextPrimary,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Black,
+                    textAlign = TextAlign.Center,
+                )
+                Text(
+                    text = card.description,
+                    color = NebulaColors.TextSecondary,
+                    fontSize = 14.sp,
+                    textAlign = TextAlign.Center,
+                )
+                if (!isAiTurn) {
+                    Button(
+                        onClick = onContinue,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = accent,
+                            contentColor = Color(0xFF0A0D1A),
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Execute Directive", fontWeight = FontWeight.ExtraBold)
+                    }
+                } else {
+                    Text(
+                        text = "${player.name} is processing transmission...",
+                        color = NebulaColors.TextMuted,
+                        fontSize = 12.sp,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PropertyUpgradeManagerDialog(
+    state: GameUiState,
+    player: Player,
+    canModify: Boolean,
+    onUpgrade: (Int) -> Unit,
+    onDowngrade: (Int) -> Unit,
+    onFocusTile: (Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val ownedList = state.propertiesOwnedBy(player.id)
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            color = NebulaColors.SpaceSurface,
+            shape = RoundedCornerShape(18.dp),
+            border = BorderStroke(1.5.dp, NebulaColors.GoldUpgrade.copy(alpha = 0.7f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 560.dp),
+        ) {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column {
+                        Text(
+                            text = "${player.name.uppercase()}'S SECTORS",
+                            color = NebulaColors.GoldUpgrade,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 1.sp,
+                        )
+                        Text(
+                            text = "Credits: ₵${player.cash} • Individual Upgrades",
+                            color = NebulaColors.TextSecondary,
+                            fontSize = 12.sp,
+                        )
+                    }
+                    TextButton(onClick = onDismiss) {
+                        Text("Close", color = NebulaColors.CyanGlow)
+                    }
+                }
+
+                if (ownedList.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 32.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "No sectors owned yet.\nLand on an unclaimed sector to acquire and upgrade it individually!",
+                            color = NebulaColors.TextSecondary,
+                            fontSize = 13.sp,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                } else {
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f, fill = false),
+                    ) {
+                        items(ownedList, key = { it.first.index }) { (tile, ownership) ->
+                            UpgradePropertyRow(
+                                tile = tile,
+                                ownership = ownership,
+                                playerCash = player.cash,
+                                canModify = canModify,
+                                onUpgrade = { onUpgrade(tile.index) },
+                                onDowngrade = { onDowngrade(tile.index) },
+                                onFocus = { onFocusTile(tile.index) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun UpgradePropertyRow(
+    tile: BoardTile.PropertyTile,
+    ownership: PropertyOwnership,
+    playerCash: Int,
+    canModify: Boolean,
+    onUpgrade: () -> Unit,
+    onDowngrade: () -> Unit,
+    onFocus: () -> Unit,
+) {
+    val level = ownership.upgradeLevel
+    val isMax = level >= BoardTile.PropertyTile.MAX_UPGRADE_LEVEL
+    val canUpgrade = canModify && !isMax && playerCash >= tile.upgradeCost
+    val canDowngrade = canModify && level > 0
+
+    Surface(
+        color = NebulaColors.SpaceSurfaceHigh,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, NebulaColors.TileBorder),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f).clickable(onClick = onFocus)) {
+                    Text(
+                        text = "${tile.name} (${tile.sectorCode})",
+                        color = NebulaColors.TextPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = "Lv.$level ${BoardTile.PropertyTile.levelTitle(level)} • Rent: ₵${tile.rentForLevel(level)}",
+                        color = NebulaColors.GoldUpgrade,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                Text(
+                    text = "Locate ◎",
+                    color = NebulaColors.CyanGlow,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.clickable(onClick = onFocus).padding(4.dp),
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (canDowngrade) {
+                    OutlinedButton(
+                        onClick = onDowngrade,
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    ) {
+                        Text("Sell +₵${tile.upgradeCost / 2}", fontSize = 11.sp, color = NebulaColors.AlertRose)
+                    }
+                }
+
+                Button(
+                    onClick = onUpgrade,
+                    enabled = canUpgrade,
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = NebulaColors.GoldUpgrade,
+                        contentColor = Color(0xFF211400),
+                    ),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    val text = if (isMax) {
+                        "MAX: Star Citadel"
+                    } else {
+                        "Upgrade -> Lv.${level + 1} (₵${tile.upgradeCost} • Rent ₵${tile.rentForLevel(level + 1)})"
+                    }
+                    Text(text = text, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TileInspectorDialog(
+    tile: BoardTile,
+    state: GameUiState,
+    onUpgrade: () -> Unit,
+    onDowngrade: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val active = state.currentPlayer
+    val canModify = active != null && !active.isAi && !state.isMoving && state.turnPhase != TurnPhase.GAME_OVER
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            color = NebulaColors.SpaceSurface,
+            shape = RoundedCornerShape(18.dp),
+            border = BorderStroke(
+                1.5.dp,
+                when (tile) {
+                    is BoardTile.SafeAreaTile -> NebulaColors.SafeEmerald
+                    else -> NebulaColors.CyanGlow
+                },
+            ),
+        ) {
+            Column(
+                modifier = Modifier.padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = tile.name,
+                        color = NebulaColors.TextPrimary,
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.Black,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = onDismiss) {
+                        Text("Close", color = NebulaColors.CyanGlow)
+                    }
+                }
+
+                when (tile) {
+                    is BoardTile.SafeAreaTile -> {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            SafeAreaShieldIcon(size = 30.dp)
+                            Text(
+                                text = "SAFE AREA — ${tile.description}",
+                                color = NebulaColors.SafeEmerald,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+
+                    is BoardTile.PropertyTile -> {
+                        val ownership = state.ownershipOf(tile.index)
+                        val owner = ownership?.let { own -> state.players.firstOrNull { it.id == own.ownerId } }
+                        Text(
+                            text = if (owner != null) {
+                                "Owner: ${owner.name} • Lv.${ownership.upgradeLevel} ${BoardTile.PropertyTile.levelTitle(ownership.upgradeLevel)}"
+                            } else {
+                                "Unclaimed Sector • Price: ₵${tile.purchasePrice}"
+                            },
+                            color = owner?.pawn?.accentColor ?: NebulaColors.CyanGlow,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = "Upgrade individually for ₵${tile.upgradeCost} per level (no color set needed):",
+                            color = NebulaColors.TextSecondary,
+                            fontSize = 12.sp,
+                        )
+                        Surface(
+                            color = NebulaColors.SpaceSurfaceHigh,
+                            shape = RoundedCornerShape(10.dp),
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                for (lvl in 0..BoardTile.PropertyTile.MAX_UPGRADE_LEVEL) {
+                                    val isCurrentLvl = ownership?.upgradeLevel == lvl
+                                    StatRow(
+                                        label = "Lv.$lvl ${BoardTile.PropertyTile.levelTitle(lvl)}",
+                                        value = "₵${tile.rentForLevel(lvl)}",
+                                        valueColor = if (isCurrentLvl) NebulaColors.GoldUpgrade else NebulaColors.TextPrimary,
+                                    )
+                                }
+                            }
+                        }
+
+                        if (canModify && ownership != null && ownership.ownerId == active.id) {
+                            val isMax = ownership.upgradeLevel >= BoardTile.PropertyTile.MAX_UPGRADE_LEVEL
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                if (ownership.upgradeLevel > 0) {
+                                    OutlinedButton(
+                                        onClick = onDowngrade,
+                                        shape = RoundedCornerShape(10.dp),
+                                    ) {
+                                        Text("Sell +₵${tile.upgradeCost / 2}", color = NebulaColors.AlertRose, fontSize = 12.sp)
+                                    }
+                                }
+                                Button(
+                                    onClick = onUpgrade,
+                                    enabled = !isMax && active.cash >= tile.upgradeCost,
+                                    shape = RoundedCornerShape(10.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = NebulaColors.GoldUpgrade,
+                                        contentColor = Color(0xFF211400),
+                                    ),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Text(
+                                        text = if (isMax) "Max Upgraded" else "Upgrade (₵${tile.upgradeCost})",
+                                        fontWeight = FontWeight.ExtraBold,
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    is BoardTile.StartTile -> Text(
+                        "Cross or land on Launchpad Alpha to collect ₵${tile.passReward} in mission credits.",
+                        color = NebulaColors.TextSecondary,
+                        fontSize = 13.sp,
+                    )
+
+                    is BoardTile.EventTile -> Text(
+                        "Draw a ${tile.deckType.displayName} transmission card when landing here.",
+                        color = NebulaColors.TextSecondary,
+                        fontSize = 13.sp,
+                    )
+
+                    is BoardTile.TaxTile -> Text(
+                        "Mandatory galactic fee of ₵${tile.amount} upon arrival.",
+                        color = NebulaColors.AlertRose,
+                        fontSize = 13.sp,
+                    )
+
+                    is BoardTile.StasisBayTile -> Text(
+                        "Just visiting is safe. Detained pilots may roll doubles, use an Override Pass, or pay ₵${tile.bailAmount} bail.",
+                        color = NebulaColors.TextSecondary,
+                        fontSize = 13.sp,
+                    )
+
+                    is BoardTile.FreeDriftTile -> Text(
+                        "Calm open-space drift corridor. Safe resting corner with no charges.",
+                        color = NebulaColors.SafeEmerald,
+                        fontSize = 13.sp,
+                    )
+
+                    is BoardTile.GoToStasisTile -> Text(
+                        "Triggers containment lockdown — sends your craft directly to Stasis Bay.",
+                        color = NebulaColors.AlertRose,
+                        fontSize = 13.sp,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MissionLogDialog(
+    state: GameUiState,
+    onDismiss: () -> Unit,
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            color = NebulaColors.SpaceSurface,
+            shape = RoundedCornerShape(18.dp),
+            border = BorderStroke(1.5.dp, NebulaColors.CyanGlow.copy(alpha = 0.6f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 480.dp),
+        ) {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "MISSION TELEMETRY LOG",
+                        color = NebulaColors.CyanGlow,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 1.sp,
+                    )
+                    TextButton(onClick = onDismiss) {
+                        Text("Close", color = NebulaColors.CyanGlow)
+                    }
+                }
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(state.logs, key = { it.id }) { entry ->
+                        Surface(
+                            color = NebulaColors.SpaceSurfaceHigh,
+                            shape = RoundedCornerShape(8.dp),
+                        ) {
+                            Text(
+                                text = entry.message,
+                                color = entry.accentColor ?: NebulaColors.TextPrimary,
+                                fontSize = 12.sp,
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VictoryDialog(
+    winner: Player,
+    state: GameUiState,
+    onNewGame: () -> Unit,
+) {
+    val ownedCount = state.propertiesOwnedBy(winner.id).size
+    Dialog(onDismissRequest = {}) {
+        Surface(
+            color = NebulaColors.SpaceSurface,
+            shape = RoundedCornerShape(20.dp),
+            border = BorderStroke(2.dp, NebulaColors.GoldUpgrade),
+        ) {
+            Column(
+                modifier = Modifier.padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = "MISSION VICTORY",
+                    color = NebulaColors.GoldUpgrade,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 2.sp,
+                )
+                PawnToken(pawn = winner.pawn, size = 64.dp, highlighted = true)
+                Text(
+                    text = "${winner.name} Wins!",
+                    color = NebulaColors.TextPrimary,
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Black,
+                )
+                Text(
+                    text = "Final Credits: ₵${winner.cash} • Sectors Controlled: $ownedCount",
+                    color = NebulaColors.TextSecondary,
+                    fontSize = 13.sp,
+                )
+                Button(
+                    onClick = onNewGame,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = NebulaColors.CyanGlow,
+                        contentColor = Color(0xFF041422),
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Play Again", fontWeight = FontWeight.ExtraBold)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SaveSlotsMenuDialog(
+    state: GameUiState,
+    onSaveSlot: (Int) -> Unit,
+    onLoadSlot: (Int) -> Unit,
+    onDeleteSlot: (Int) -> Unit,
+    onSaveAndExit: () -> Unit,
+    onExitWithoutSaving: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val activeSlot = state.activeSaveSlotId
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            color = NebulaColors.SpaceSurface,
+            shape = RoundedCornerShape(18.dp),
+            border = BorderStroke(1.5.dp, NebulaColors.CyanGlow.copy(alpha = 0.7f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 600.dp),
+        ) {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column {
+                        Text(
+                            text = "SAVE SLOTS & MISSION MENU",
+                            color = NebulaColors.CyanGlow,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 1.sp,
+                        )
+                        Text(
+                            text = "Turn ${state.turnNumber}",
+                            color = NebulaColors.TextSecondary,
+                            fontSize = 11.sp,
+                        )
+                    }
+                    TextButton(onClick = onDismiss) {
+                        Text("Resume", color = NebulaColors.CyanGlow, fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                // Active slot status indicator
+                Surface(
+                    color = if (activeSlot != null) NebulaColors.SafeEmeraldBg else NebulaColors.SpaceSurfaceHigh,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(
+                        1.dp,
+                        if (activeSlot != null) NebulaColors.SafeEmerald.copy(alpha = 0.7f) else NebulaColors.TileBorder,
+                    ),
+                ) {
+                    Text(
+                        text = if (activeSlot != null) {
+                            "Active slot: Slot $activeSlot. Use SAVE S$activeSlot next to LOG for one-tap quick saving."
+                        } else {
+                            "Not saved to a slot yet. Save to any slot below to enable the quick-save button."
+                        },
+                        color = if (activeSlot != null) NebulaColors.SafeEmerald else NebulaColors.TextSecondary,
+                        fontSize = 12.sp,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                    )
+                }
+
+                // 3 Manual Save Slots
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (slotId in 1..SAVE_SLOT_COUNT) {
+                        val summary = state.saveSlots[slotId]
+                        val isLinked = activeSlot == slotId
+
+                        Surface(
+                            color = NebulaColors.SpaceSurfaceHigh,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(
+                                width = if (isLinked) 2.dp else 1.dp,
+                                color = if (isLinked) NebulaColors.SafeEmerald else NebulaColors.TileBorder,
+                            ),
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    if (summary != null) {
+                                        PawnToken(pawn = summary.activePlayerPawn, size = 30.dp, highlighted = isLinked)
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            Text(
+                                                text = "Slot $slotId",
+                                                color = NebulaColors.TextPrimary,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Bold,
+                                            )
+                                            if (isLinked) {
+                                                Text(
+                                                    text = "ACTIVE",
+                                                    color = Color(0xFF032117),
+                                                    fontSize = 9.sp,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    modifier = Modifier
+                                                        .background(NebulaColors.SafeEmerald, RoundedCornerShape(4.dp))
+                                                        .padding(horizontal = 5.dp, vertical = 1.dp),
+                                                )
+                                            }
+                                        }
+                                        Text(
+                                            text = if (summary != null) {
+                                                "Turn ${summary.turnNumber} • ${summary.activePlayerName} • ${summary.playerCount}P • ${summary.ownedSectorsCount} sectors"
+                                            } else {
+                                                "Empty Slot"
+                                            },
+                                            color = NebulaColors.TextSecondary,
+                                            fontSize = 11.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Button(
+                                        onClick = { onSaveSlot(slotId) },
+                                        enabled = !state.isMoving,
+                                        shape = RoundedCornerShape(8.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = NebulaColors.CyanGlow,
+                                            contentColor = Color(0xFF041422),
+                                        ),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                        modifier = Modifier.weight(1f),
+                                    ) {
+                                        Text(
+                                            text = if (summary == null) "Save Here" else "Save",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                        )
+                                    }
+
+                                    if (summary != null) {
+                                        OutlinedButton(
+                                            onClick = { onLoadSlot(slotId) },
+                                            shape = RoundedCornerShape(8.dp),
+                                            border = BorderStroke(1.dp, NebulaColors.SafeEmerald.copy(alpha = 0.7f)),
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                            modifier = Modifier.weight(1f),
+                                        ) {
+                                            Text("Load", color = NebulaColors.SafeEmerald, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        }
+
+                                        OutlinedButton(
+                                            onClick = { onDeleteSlot(slotId) },
+                                            shape = RoundedCornerShape(8.dp),
+                                            border = BorderStroke(1.dp, NebulaColors.AlertRose.copy(alpha = 0.6f)),
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                                        ) {
+                                            Text("Del", color = NebulaColors.AlertRose, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Exit Controls
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (activeSlot != null) {
+                        Button(
+                            onClick = onSaveAndExit,
+                            enabled = !state.isMoving,
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = NebulaColors.SafeEmerald,
+                                contentColor = Color(0xFF032117),
+                            ),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("Save S$activeSlot & Exit", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = onExitWithoutSaving,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, NebulaColors.TileBorder),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(
+                            text = if (activeSlot != null) "Exit to Setup" else "Exit Without Saving",
+                            color = NebulaColors.TextSecondary,
+                            fontSize = 12.sp,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatRow(
+    label: String,
+    value: String,
+    valueColor: Color,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(text = label, color = NebulaColors.TextSecondary, fontSize = 12.sp)
+        Text(text = value, color = valueColor, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+    }
+}
