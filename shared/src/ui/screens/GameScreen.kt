@@ -1,6 +1,5 @@
 package com.example.davidsmonopoly.ui.screens
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -12,6 +11,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -73,10 +73,14 @@ import com.example.davidsmonopoly.ui.board.BoardCameraState
 import com.example.davidsmonopoly.ui.board.MonopolyBoardView
 import com.example.davidsmonopoly.ui.board.rememberBoardCameraState
 import com.example.davidsmonopoly.ui.components.BlackjackDialog
+import com.example.davidsmonopoly.ui.components.CurrentPlayerTopBanner
 import com.example.davidsmonopoly.ui.components.PawnToken
+import com.example.davidsmonopoly.ui.components.PlayerRankingsDialog
+import com.example.davidsmonopoly.ui.components.PlayerRankingsPanel
 import com.example.davidsmonopoly.ui.components.PropertyIconArtwork
 import com.example.davidsmonopoly.ui.components.QuantumDieView
 import com.example.davidsmonopoly.ui.components.SafeAreaShieldIcon
+import com.example.davidsmonopoly.ui.components.shouldUseMobileHudLayout
 import com.example.davidsmonopoly.ui.theme.NebulaColors
 import com.example.davidsmonopoly.ui.theme.responsiveDialogWidth
 import kotlinx.coroutines.delay
@@ -121,8 +125,13 @@ fun GameScreen(
     val cameraState = rememberBoardCameraState()
     var showUpgradeManager by remember { mutableStateOf(false) }
     var showLogDialog by remember { mutableStateOf(false) }
+    var showStandingsDialog by remember { mutableStateOf(false) }
     var showSaveMenuDialog by remember { mutableStateOf(false) }
     var showTestScenariosDialog by remember { mutableStateOf(false) }
+
+    val standings = remember(state.players, state.ownerships, state.currentPlayerIndex, state.tiles) {
+        state.rankedPlayerStandings()
+    }
 
     Box(
         modifier = modifier
@@ -137,83 +146,112 @@ fun GameScreen(
             modifier = Modifier.fillMaxSize(),
         )
 
-        // 2. Safe-area HUD Overlay (Top player roster, Bottom camera controls & action dock)
-        Box(
+        // 2. Safe-area HUD Overlay (Top player banner, side rankings on desktop/wide, bottom controls & action dock)
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .safeDrawingPadding(),
         ) {
-            // Top Player Roster & Utility Bar
-            TopHudBar(
-                state = state,
+            val isMobileLayout = shouldUseMobileHudLayout(
+                maxWidthDp = maxWidth.value,
+                maxHeightDp = maxHeight.value,
                 isDesktopPlatform = isDesktopPlatform,
-                onPlayerChipClick = { player -> cameraState.focusTile(player.position) },
-                onShowLog = { showLogDialog = true },
-                onQuickSave = onQuickSave,
-                onOpenMenu = { showSaveMenuDialog = true },
-                onOpenTestScenarios = { showTestScenariosDialog = true },
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
             )
 
-            // Floating Event Notice Pill (e.g., "+₵200 Launchpad Bonus!" or "Safe Area — No Rent")
-            AnimatedVisibility(
-                visible = state.floatingNotice != null,
-                enter = fadeIn(),
-                exit = fadeOut(),
+            Column(
                 modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = 74.dp),
+                    .fillMaxSize()
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
             ) {
-                state.floatingNotice?.let { notice ->
-                    Surface(
-                        color = NebulaColors.SpaceSurfaceHigh.copy(alpha = 0.94f),
-                        shape = RoundedCornerShape(20.dp),
-                        border = BorderStroke(1.5.dp, NebulaColors.CyanGlow),
-                        shadowElevation = 6.dp,
+                // Top Current-Player Banner & Utility Bar
+                TopHudBar(
+                    state = state,
+                    isDesktopPlatform = isDesktopPlatform,
+                    isMobileLayout = isMobileLayout,
+                    onPlayerClick = { player -> cameraState.focusTile(player.position) },
+                    onShowStandings = { showStandingsDialog = true },
+                    onShowLog = { showLogDialog = true },
+                    onQuickSave = onQuickSave,
+                    onOpenMenu = { showSaveMenuDialog = true },
+                    onOpenTestScenarios = { showTestScenariosDialog = true },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                // Middle Workspace: Floating Notice + Desktop/Wide Vertical Player Rankings Window
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                ) {
+                    // Floating Event Notice Pill (e.g., "+₵200 Launchpad Bonus!" or "Safe Area — No Rent")
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = state.floatingNotice != null,
+                        enter = fadeIn(),
+                        exit = fadeOut(),
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = 8.dp),
                     ) {
-                        Text(
-                            text = notice,
-                            color = NebulaColors.TextPrimary,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp),
+                        state.floatingNotice?.let { notice ->
+                            Surface(
+                                color = NebulaColors.SpaceSurfaceHigh.copy(alpha = 0.94f),
+                                shape = RoundedCornerShape(20.dp),
+                                border = BorderStroke(1.5.dp, NebulaColors.CyanGlow),
+                                shadowElevation = 6.dp,
+                            ) {
+                                Text(
+                                    text = notice,
+                                    color = NebulaColors.TextPrimary,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp),
+                                )
+                            }
+                        }
+                    }
+
+                    // Right-side Vertical Player Ranking Window (omitted on mobile main screen)
+                    if (!isMobileLayout) {
+                        PlayerRankingsPanel(
+                            state = state,
+                            standings = standings,
+                            onPlayerClick = { player -> cameraState.focusTile(player.position) },
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(top = 8.dp),
                         )
                     }
                 }
-            }
 
-            // Bottom Stack: Map Zoom/Pan Controls Pill + Bottom Command Dock (zero overlap with board tiles)
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                MapCameraControlPanel(
-                    cameraState = cameraState,
-                    isAutoFollowing = state.isMoving,
-                    onCenterPlayer = {
-                        onCenterPlayer()
-                        state.currentPlayer?.let { cameraState.focusTile(it.position) }
-                    },
-                )
+                // Bottom Stack: Map Zoom/Pan Controls Pill + Bottom Command Dock
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    MapCameraControlPanel(
+                        cameraState = cameraState,
+                        isAutoFollowing = state.isMoving,
+                        onCenterPlayer = {
+                            onCenterPlayer()
+                            state.currentPlayer?.let { cameraState.focusTile(it.position) }
+                        },
+                    )
 
-                BottomActionDock(
-                    state = state,
-                    onRollDice = onRollDice,
-                    onPayBail = onPayBail,
-                    onUsePass = onUsePass,
-                    onEndTurn = onEndTurn,
-                    onOpenUpgrades = { showUpgradeManager = true },
-                    onOpenBlackjack = onOpenBlackjack,
-                    isDesktopPlatform = isDesktopPlatform,
-                    modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth(),
-                )
+                    BottomActionDock(
+                        state = state,
+                        onRollDice = onRollDice,
+                        onPayBail = onPayBail,
+                        onUsePass = onUsePass,
+                        onEndTurn = onEndTurn,
+                        onOpenUpgrades = { showUpgradeManager = true },
+                        onOpenBlackjack = onOpenBlackjack,
+                        isDesktopPlatform = isDesktopPlatform,
+                        modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth(),
+                    )
+                }
             }
         }
     }
@@ -292,6 +330,16 @@ fun GameScreen(
         MissionLogDialog(
             state = state,
             onDismiss = { showLogDialog = false },
+        )
+    }
+
+    // 5b. Mobile Standings Modal Dialog (opened via Standings button)
+    if (showStandingsDialog) {
+        PlayerRankingsDialog(
+            state = state,
+            standings = standings,
+            onPlayerClick = { player -> cameraState.focusTile(player.position) },
+            onDismiss = { showStandingsDialog = false },
         )
     }
 
@@ -381,108 +429,23 @@ fun GameScreen(
 private fun TopHudBar(
     state: GameUiState,
     isDesktopPlatform: Boolean,
-    onPlayerChipClick: (Player) -> Unit,
+    isMobileLayout: Boolean,
+    onPlayerClick: (Player) -> Unit,
+    onShowStandings: () -> Unit,
     onShowLog: () -> Unit,
     onQuickSave: () -> Unit,
     onOpenMenu: () -> Unit,
     onOpenTestScenarios: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Row(
-        modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        // Scrollable player chips
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            state.players.forEachIndexed { idx, player ->
-                val isCurrent = idx == state.currentPlayerIndex
-                val ownedCount = state.ownerships.values.count { it.ownerId == player.id }
-                Surface(
-                    color = if (isCurrent) {
-                        NebulaColors.SpaceSurfaceHigh.copy(alpha = 0.96f)
-                    } else {
-                        NebulaColors.SpaceSurface.copy(alpha = 0.88f)
-                    },
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(
-                        width = if (isCurrent) 2.dp else 1.dp,
-                        color = when {
-                            player.isBankrupt -> NebulaColors.TextMuted.copy(alpha = 0.4f)
-                            isCurrent -> player.pawn.color
-                            else -> NebulaColors.TileBorder
-                        },
-                    ),
-                    modifier = Modifier.clickable { onPlayerChipClick(player) },
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
-                    ) {
-                        PawnToken(pawn = player.pawn, size = 28.dp, highlighted = isCurrent)
-                        Column {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Text(
-                                    text = player.name,
-                                    color = if (player.isBankrupt) NebulaColors.TextMuted else NebulaColors.TextPrimary,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                if (player.isAi) {
-                                    Text(
-                                        text = "AI • ${player.aiPersonality.shortLabel}",
-                                        color = player.aiPersonality.accentColor,
-                                        fontSize = 9.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                    )
-                                } else if (state.onlineSession?.localPlayerId == player.id) {
-                                    Text(
-                                        text = "YOU",
-                                        color = NebulaColors.CyanGlow,
-                                        fontSize = 9.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                    )
-                                } else if (state.isOnlineGame && player.id !in (state.onlineSession?.connectedPlayerIds ?: emptySet())) {
-                                    Text(
-                                        text = "OFFLINE",
-                                        color = NebulaColors.AlertRose,
-                                        fontSize = 9.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                    )
-                                }
-                            }
-                            Text(
-                                text = when {
-                                    player.isBankrupt -> "BANKRUPT"
-                                    player.inStasis -> "₵${player.cash} • STASIS"
-                                    else -> "₵${player.cash} • ${ownedCount}S"
-                                },
-                                color = when {
-                                    player.isBankrupt -> NebulaColors.AlertRose
-                                    player.inStasis -> NebulaColors.AlertRose
-                                    else -> NebulaColors.GoldUpgrade
-                                },
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        }
-                    }
-                }
-            }
+    val utilityButtons: @Composable () -> Unit = {
+        if (isMobileLayout) {
+            HudMiniButton(
+                label = "STANDINGS",
+                accent = NebulaColors.GoldUpgrade,
+                onClick = onShowStandings,
+            )
         }
-
-        // Log button
         HudMiniButton(label = "LOG", onClick = onShowLog)
         if (state.isOnlineGame) {
             val online = state.onlineSession
@@ -500,7 +463,6 @@ private fun TopHudBar(
                 onClick = onOpenMenu,
             )
         } else {
-            // Quick-Save button (appears once saved to or loaded from a slot)
             val activeSlotId = state.activeSaveSlotId
             if (activeSlotId != null) {
                 HudMiniButton(
@@ -510,13 +472,11 @@ private fun TopHudBar(
                     onClick = onQuickSave,
                 )
             }
-            // Save Slots & Mission Menu button
             HudMiniButton(
                 label = "MENU",
                 accent = NebulaColors.CyanGlow,
                 onClick = onOpenMenu,
             )
-            // Desktop-only Test Scenarios menu button
             if (isDesktopPlatform) {
                 val isArmed = state.forceNextHumanRollToBuyableProperty
                 HudMiniButton(
@@ -524,6 +484,53 @@ private fun TopHudBar(
                     accent = if (isArmed) NebulaColors.GoldUpgrade else NebulaColors.AnomalyViolet,
                     onClick = onOpenTestScenarios,
                 )
+            }
+        }
+    }
+
+    if (isMobileLayout) {
+        Column(
+            modifier = modifier,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            CurrentPlayerTopBanner(
+                state = state,
+                onClick = onPlayerClick,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                utilityButtons()
+            }
+        }
+    } else {
+        Row(
+            modifier = modifier,
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(
+                modifier = Modifier.weight(1f),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                CurrentPlayerTopBanner(
+                    state = state,
+                    onClick = onPlayerClick,
+                    modifier = Modifier
+                        .widthIn(max = 520.dp)
+                        .fillMaxWidth(),
+                )
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                utilityButtons()
             }
         }
     }

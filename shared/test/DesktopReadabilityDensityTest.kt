@@ -3,6 +3,7 @@ package com.example.davidsmonopoly
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.davidsmonopoly.ui.components.shouldUseMobileHudLayout
 import com.example.davidsmonopoly.ui.theme.DesktopReadabilityDensity
 import com.example.davidsmonopoly.ui.theme.computeDialogTargetWidthDp
 import com.example.davidsmonopoly.ui.theme.scaleSmallDesktopSp
@@ -10,6 +11,7 @@ import com.example.davidsmonopoly.ui.theme.unscaleSmallDesktopSp
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class DesktopReadabilityDensityTest {
@@ -92,5 +94,25 @@ class DesktopReadabilityDensityTest {
         with(density) {
             assertEquals(24f, 12.dp.toPx(), 0.001f)
         }
+    }
+
+    @Test
+    fun mobileHudLayoutMatchesForPhonePortraitAndLandscapeWhileDesktopShowsSidePanel() {
+        // Phone portrait & landscape both use mobile layout
+        assertTrue(shouldUseMobileHudLayout(maxWidthDp = 412f, maxHeightDp = 915f, isDesktopPlatform = false))
+        assertTrue(shouldUseMobileHudLayout(maxWidthDp = 915f, maxHeightDp = 412f, isDesktopPlatform = false))
+
+        // Large phone landscape (height < 600dp) still uses mobile layout
+        assertTrue(shouldUseMobileHudLayout(maxWidthDp = 960f, maxHeightDp = 440f, isDesktopPlatform = false))
+
+        // Desktop default (800x600) and wide desktop show the right-side ranking panel
+        assertFalse(shouldUseMobileHudLayout(maxWidthDp = 800f, maxHeightDp = 600f, isDesktopPlatform = true))
+        assertFalse(shouldUseMobileHudLayout(maxWidthDp = 1280f, maxHeightDp = 800f, isDesktopPlatform = true))
+
+        // Very narrow desktop window collapses cleanly to mobile layout
+        assertTrue(shouldUseMobileHudLayout(maxWidthDp = 640f, maxHeightDp = 700f, isDesktopPlatform = true))
+
+        // Tablet / desktop web viewport shows the right-side ranking panel
+        assertFalse(shouldUseMobileHudLayout(maxWidthDp = 1024f, maxHeightDp = 768f, isDesktopPlatform = false))
     }
 }

@@ -320,4 +320,114 @@ class MonopolyGameEngineTest {
         assertFalse(engine.shouldAiPayStasisBail(baseState.players[2].copy(cash = 450)))
         assertTrue(engine.shouldAiPayStasisBail(baseState.players[2].copy(cash = 500)))
     }
+
+    @Test
+    fun lowestOpponentRentAndMoneyWarningHandleEdgeCases() {
+        val engine = MonopolyGameEngine(Random(91))
+        val configs = listOf(
+            PlayerSetupConfig("Alice", PawnType.STARFIGHTER, isAi = false),
+            PlayerSetupConfig("Bob", PawnType.HOVER_DRONE, isAi = true),
+            PlayerSetupConfig("Cara", PawnType.QUANTUM_CORE, isAi = true),
+        )
+        var state = engine.createNewGame(configs)
+
+        // No opponents own properties yet -> lowestOpponentRent is null, warning is false even at ₵0
+        val emptyZeroCash = state.copy(players = state.players.map { if (it.id == 0) it.copy(cash = 0) else it })
+        assertEquals(null, emptyZeroCash.lowestOpponentRent(0))
+        assertFalse(emptyZeroCash.isMoneyBelowLowestOpponentRent(0))
+
+        // Player 0 owns tile 1 (ignored), Player 1 owns tile 6 (Lv.2) and tile 39 (Lv.0),
+        // Player 2 is bankrupt (ignored even if somehow listed)
+        val tile6 = state.tiles[6] as BoardTile.PropertyTile
+        val tile39 = state.tiles[39] as BoardTile.PropertyTile
+        val expectedLowest = minOf(tile6.rentForLevel(2), tile39.rentForLevel(0))
+
+        state = state.copy(
+            players = state.players.map {
+                when (it.id) {
+                    2 -> it.copy(isBankrupt = true, cash = 0)
+                    else -> it
+                }
+            },
+            ownerships = mapOf(
+                1 to PropertyOwnership(1, ownerId = 0, upgradeLevel = 0),
+                6 to PropertyOwnership(6, ownerId = 1, upgradeLevel = 2),
+                39 to PropertyOwnership(39, ownerId = 1, upgradeLevel = 0),
+                3 to PropertyOwnership(3, ownerId = 2, upgradeLevel = 0),
+            ),
+        )
+
+        assertEquals(expectedLowest, state.lowestOpponentRent(0))
+
+        // Cash strictly below lowest opponent rent -> warning true
+        val belowState = state.copy(players = state.players.map { if (it.id == 0) it.copy(cash = expectedLowest - 1) else it })
+        assertTrue(belowState.isMoneyBelowLowestOpponentRent(0))
+
+        // Cash equal to lowest opponent rent -> warning false
+        val equalState = state.copy(players = state.players.map { if (it.id == 0) it.copy(cash = expectedLowest) else it })
+        assertFalse(equalState.isMoneyBelowLowestOpponentRent(0))
+
+        // Cash above lowest opponent rent -> warning false
+        val aboveState = state.copy(players = state.players.map { if (it.id == 0) it.copy(cash = expectedLowest + 100) else it })
+        assertFalse(aboveState.isMoneyBelowLowestOpponentRent(0))
+    }
+
+    @Test
+    fun rankedPlayerStandingsSortByNetWorthWithBankruptPlayersLast() {
+        val engine = MonopolyGameEngine(Random(92))
+        val configs = listOf(
+            PlayerSetupConfig("Alice", PawnType.STARFIGHTER, isAi = false),
+            PlayerSetupConfig("Bob", PawnType.HOVER_DRONE, isAi = true),
+            PlayerSetupConfig("Cara", PawnType.QUANTUM_CORE, isAi = true),
+            PlayerSetupConfig("Dex", PawnType.MECH_WALKER, isAi = true),
+        )
+        var state = engine.createNewGame(configs)
+
+        val tile1 = state.tiles[1] as BoardTile.PropertyTile
+        val tile6 = state.tiles[6] as BoardTile.PropertyTile
+        val tile39 = state.tiles[39] as BoardTile.PropertyTile
+
+        // Alice: ₵400 cash + tile39 (purchase + 2 upgrades) -> highest net worth
+        // Bob: ₵900 cash + 0 properties -> second highest net worth
+        // Cara: ₵10 cash + tile1 (Lv.0) + tile6 (Lv.1) -> low cash (below lowest opponent rent), 3rd net worth
+        // Dex: bankrupt -> always last with 0 net worth
+        val aliceExpectedWorth = 400 + tile39.purchasePrice + (2 * tile39.upgradeCost)
+        val bobExpectedWorth = 900
+        val caraExpectedWorth = 10 + tile1.purchasePrice + tile6.purchasePrice + tile6.upgradeCost
+
+        state = state.copy(
+            currentPlayerIndex = 2,
+            players = state.players.map {
+                when (it.id) {
+                    0 -> it.copy(cash = 400)
+                    1 -> it.copy(cash = 900)
+                    2 -> it.copy(cash = 10)
+                    3 -> it.copy(cash = 0, isBankrupt = true)
+                    else -> it
+                }
+            },
+            ownerships = mapOf(
+                39 to PropertyOwnership(39, ownerId = 0, upgradeLevel = 2),
+                1 to PropertyOwnership(1, ownerId = 2, upgradeLevel = 0),
+                6 to PropertyOwnership(6, ownerId = 2, upgradeLevel = 1),
+            ),
+        )
+
+        assertEquals(aliceExpectedWorth, state.playerNetWorth(0))
+        assertEquals(bobExpectedWorth, state.playerNetWorth(1))
+        assertEquals(caraExpectedWorth, state.playerNetWorth(2))
+        assertEquals(0, state.playerNetWorth(3))
+
+        val standings = state.rankedPlayerStandings()
+        assertEquals(listOf(0, 1, 2, 3), standings.map { it.player.id })
+        assertEquals(listOf(1, 2, 3, 4), standings.map { it.rank })
+        assertEquals(listOf(1, 0, 2, 0), standings.map { it.propertyCount })
+        assertEquals(listOf(aliceExpectedWorth, bobExpectedWorth, caraExpectedWorth, 0), standings.map { it.netWorth })
+
+        // Current turn is Cara (id = 2) and her ₵10 cash is below Alice's tile 39 Lv.2 rent
+        val caraStanding = standings.first { it.player.id == 2 }
+        assertTrue(caraStanding.isCurrentTurn)
+        assertTrue(caraStanding.isMoneyBelowLowestOpponentRent)
+        assertFalse(standings.first { it.player.id == 0 }.isCurrentTurn)
+    }
 }

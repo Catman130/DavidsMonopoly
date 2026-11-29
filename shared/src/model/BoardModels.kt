@@ -365,6 +365,16 @@ data class OpponentRentRisk(
     val creditsLeftAfterPurchase: Int,
 )
 
+data class PlayerStanding(
+    val rank: Int,
+    val player: Player,
+    val propertyCount: Int,
+    val cash: Int,
+    val netWorth: Int,
+    val isCurrentTurn: Boolean,
+    val isMoneyBelowLowestOpponentRent: Boolean,
+)
+
 data class GameUiState(
     val isGameStarted: Boolean = false,
     val turnNumber: Int = 1,
@@ -423,6 +433,66 @@ data class GameUiState(
                 val ownership = ownerships[tile.index]
                 if (ownership?.ownerId == playerId) tile to ownership else null
             }
+
+    fun lowestOpponentRent(playerId: Int): Int? =
+        tiles.filterIsInstance<BoardTile.PropertyTile>()
+            .mapNotNull { prop ->
+                val ownership = ownerships[prop.index] ?: return@mapNotNull null
+                if (ownership.ownerId == playerId) return@mapNotNull null
+                val hasActiveOwner = players.any { it.id == ownership.ownerId && !it.isBankrupt }
+                if (!hasActiveOwner) return@mapNotNull null
+                prop.rentForLevel(ownership.upgradeLevel)
+            }
+            .minOrNull()
+
+    fun isMoneyBelowLowestOpponentRent(playerId: Int): Boolean {
+        val player = players.firstOrNull { it.id == playerId } ?: return false
+        if (player.isBankrupt) return false
+        val lowestRent = lowestOpponentRent(playerId) ?: return false
+        return player.cash < lowestRent
+    }
+
+    fun playerNetWorth(playerId: Int): Int {
+        val player = players.firstOrNull { it.id == playerId } ?: return 0
+        if (player.isBankrupt) return 0
+        val assetValue = propertiesOwnedBy(playerId).sumOf { (tile, ownership) ->
+            tile.purchasePrice + (ownership.upgradeLevel * tile.upgradeCost)
+        }
+        return player.cash + assetValue
+    }
+
+    fun rankedPlayerStandings(): List<PlayerStanding> {
+        val activePlayerId = currentPlayer?.id
+        val unsorted = players.map { player ->
+            val owned = propertiesOwnedBy(player.id)
+            val assetValue = if (player.isBankrupt) {
+                0
+            } else {
+                owned.sumOf { (tile, ownership) ->
+                    tile.purchasePrice + (ownership.upgradeLevel * tile.upgradeCost)
+                }
+            }
+            val netWorth = if (player.isBankrupt) 0 else player.cash + assetValue
+            PlayerStanding(
+                rank = 0,
+                player = player,
+                propertyCount = owned.size,
+                cash = player.cash,
+                netWorth = netWorth,
+                isCurrentTurn = player.id == activePlayerId,
+                isMoneyBelowLowestOpponentRent = isMoneyBelowLowestOpponentRent(player.id),
+            )
+        }
+        return unsorted
+            .sortedWith(
+                compareBy<PlayerStanding> { it.player.isBankrupt }
+                    .thenByDescending { it.netWorth }
+                    .thenByDescending { it.cash }
+                    .thenByDescending { it.propertyCount }
+                    .thenBy { it.player.id },
+            )
+            .mapIndexed { index, standing -> standing.copy(rank = index + 1) }
+    }
 
     fun opponentRentRisksAfterPurchase(buyerId: Int, purchasePrice: Int): List<OpponentRentRisk> {
         val buyer = players.firstOrNull { it.id == buyerId } ?: return emptyList()
