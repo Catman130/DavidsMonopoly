@@ -141,6 +141,13 @@ object BlackjackEngine {
     const val MAX_SPLIT_HANDS = 4
     val PRESET_BETS: List<Int> = listOf(10, 50, 100, 300)
 
+    fun incrementBet(currentBet: Int, increment: Int, maxCash: Int): Int {
+        if (maxCash <= 0) return 0
+        val base = currentBet.coerceAtLeast(0)
+        val delta = increment.coerceAtLeast(0)
+        return (base.toLong() + delta.toLong()).coerceAtMost(maxCash.toLong()).toInt()
+    }
+
     fun createShuffledDeck(random: Random = Random.Default): List<PlayingCard> {
         val deck = buildList(52) {
             for (suit in CardSuit.entries) {

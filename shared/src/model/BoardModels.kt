@@ -2,6 +2,7 @@ package com.example.davidsmonopoly.model
 
 import androidx.compose.ui.graphics.Color
 import com.example.davidsmonopoly.game.BlackjackSession
+import com.example.davidsmonopoly.multiplayer.OnlineSessionState
 import com.example.davidsmonopoly.storage.SaveSlotSummary
 
 enum class PawnType(
@@ -323,6 +324,16 @@ data class RentPaidSummary(
     val causedBankruptcy: Boolean = false,
 )
 
+data class BlackjackTurnSummary(
+    val summaryText: String,
+    val totalWagered: Int,
+    val totalPayout: Int,
+    val handsPlayed: Int,
+) {
+    val netProfit: Int
+        get() = totalPayout - totalWagered
+}
+
 data class TurnSummary(
     val turnNumber: Int,
     val playerId: Int,
@@ -332,12 +343,14 @@ data class TurnSummary(
     val propertiesBought: List<BoughtPropertySummary> = emptyList(),
     val chanceCards: List<DrawnCardSummary> = emptyList(),
     val propertiesUpgraded: List<UpgradedPropertySummary> = emptyList(),
+    val blackjackResult: BlackjackTurnSummary? = null,
 ) {
     val hasNotableActions: Boolean
         get() = rentPaid.isNotEmpty() ||
             propertiesBought.isNotEmpty() ||
             chanceCards.isNotEmpty() ||
-            propertiesUpgraded.isNotEmpty()
+            propertiesUpgraded.isNotEmpty() ||
+            blackjackResult != null
 }
 
 data class OpponentRentRisk(
@@ -379,12 +392,28 @@ data class GameUiState(
     val forceNextHumanRollToBuyableProperty: Boolean = false,
     val hasPlayedBlackjackThisTurn: Boolean = false,
     val activeBlackjackSession: BlackjackSession? = null,
+    val isOnlineLobbyOpen: Boolean = false,
+    val onlineSession: OnlineSessionState? = null,
 ) {
     val currentPlayer: Player?
         get() = players.getOrNull(currentPlayerIndex)
 
     val winner: Player?
         get() = winnerId?.let { id -> players.firstOrNull { it.id == id } }
+
+    val isOnlineGame: Boolean
+        get() = onlineSession != null
+
+    val localOnlinePlayer: Player?
+        get() = onlineSession?.localPlayerId?.let { id -> players.firstOrNull { it.id == id } }
+
+    val isLocalPlayersTurn: Boolean
+        get() {
+            val current = currentPlayer ?: return false
+            if (current.isAi) return false
+            val online = onlineSession ?: return true
+            return online.localPlayerId != null && current.id == online.localPlayerId
+        }
 
     fun ownershipOf(tileIndex: Int): PropertyOwnership? = ownerships[tileIndex]
 

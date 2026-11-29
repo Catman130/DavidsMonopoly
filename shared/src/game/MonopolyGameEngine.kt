@@ -3,6 +3,7 @@ package com.example.davidsmonopoly.game
 import androidx.compose.ui.graphics.Color
 import com.example.davidsmonopoly.data.BoardCatalog
 import com.example.davidsmonopoly.model.AiPersonality
+import com.example.davidsmonopoly.model.BlackjackTurnSummary
 import com.example.davidsmonopoly.model.BoardTile
 import com.example.davidsmonopoly.model.BoughtPropertySummary
 import com.example.davidsmonopoly.model.DrawnCardSummary
@@ -846,13 +847,25 @@ class MonopolyGameEngine(
             net < 0 -> Color(0xFFFB7185)
             else -> Color(0xFF38BDF8)
         }
-        return appendLog(
+        val blackjackSummary = BlackjackTurnSummary(
+            summaryText = session.summaryText,
+            totalWagered = session.totalWagered,
+            totalPayout = session.totalPayout,
+            handsPlayed = session.hands.size,
+        )
+        val settledState = recordTurnAction(
             state = state.copy(
                 players = updatedPlayers,
                 activeBlackjackSession = settledSession,
                 floatingNotice = notice,
                 statusBanner = "${player.name} — ${session.summaryText}",
             ),
+            player = player,
+        ) { summary ->
+            summary.copy(blackjackResult = blackjackSummary)
+        }
+        return appendLog(
+            state = settledState,
             message = "${player.name} played Orbital Blackjack: ${session.summaryText}.",
             accentColor = accent,
         )

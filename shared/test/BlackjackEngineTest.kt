@@ -288,4 +288,71 @@ class BlackjackEngineTest {
         assertEquals(animatingState, engine.blackjackSplit(animatingState, playerId = 0, settleImmediately = false))
         assertEquals(animatingState, engine.closeBlackjack(animatingState))
     }
+
+    @Test
+    fun blackjackResultIsIncludedInTurnSummaryAndTriggersSummaryOnItsOwn() {
+        val engine = MonopolyGameEngine(Random(7))
+        var state = engine.createNewGame(twoPlayerConfigs())
+
+        // Opening and canceling before dealing does NOT trigger a turn summary
+        state = engine.openBlackjack(state, playerId = 0)
+        state = engine.closeBlackjack(state)
+        assertNull(state.currentTurnSummary)
+
+        // Split pair of 8s against Dealer 18: Hand 1 wins (+50), Hand 2 loses (-50) -> Push net 0 across 2 hands
+        val splitDeck = listOf(
+            card(CardRank.EIGHT, CardSuit.SPADES),
+            card(CardRank.TEN, CardSuit.CLUBS),
+            card(CardRank.EIGHT, CardSuit.HEARTS),
+            card(CardRank.EIGHT, CardSuit.DIAMONDS),
+            card(CardRank.ACE, CardSuit.SPADES), // Hand 1: 19 -> beats 18
+            card(CardRank.NINE, CardSuit.HEARTS), // Hand 2: 17 -> loses to 18
+        )
+        state = engine.openBlackjack(state, playerId = 0)
+        state = engine.startBlackjackRound(state, playerId = 0, betAmount = 50, customDeck = splitDeck, settleImmediately = false)
+        state = engine.blackjackSplit(state, playerId = 0, settleImmediately = false)
+        state = engine.blackjackStand(state, playerId = 0, settleImmediately = false)
+        state = engine.blackjackStand(state, playerId = 0, settleImmediately = false)
+
+        // Before settlement (while flipping), turn summary does not record Blackjack yet
+        assertNull(state.currentTurnSummary)
+
+        // Once settled, currentTurnSummary captures Blackjack result
+        state = engine.settleBlackjackIfResolved(state, playerId = 0)
+        state = engine.closeBlackjack(state)
+        val recorded = assertNotNull(state.currentTurnSummary?.blackjackResult)
+        assertEquals(100, recorded.totalWagered)
+        assertEquals(100, recorded.totalPayout)
+        assertEquals(0, recorded.netProfit)
+        assertEquals(2, recorded.handsPlayed)
+        assertTrue(state.currentTurnSummary.hasNotableActions)
+
+        // Advancing turn without any other notable events promotes Blackjack into pendingTurnSummary
+        val afterTurn = engine.advanceToNextPlayer(state)
+        val pending = assertNotNull(afterTurn.pendingTurnSummary)
+        val pendingBj = assertNotNull(pending.blackjackResult)
+        assertEquals(recorded, pendingBj)
+        assertEquals(0, pending.playerId)
+        assertNull(afterTurn.currentTurnSummary)
+    }
+
+    @Test
+    fun incrementBetStacksAdditivelyAndClampsToAvailableCash() {
+        var bet = 0
+        bet = BlackjackEngine.incrementBet(currentBet = bet, increment = 10, maxCash = 250)
+        assertEquals(10, bet)
+
+        bet = BlackjackEngine.incrementBet(currentBet = bet, increment = 50, maxCash = 250)
+        assertEquals(60, bet)
+
+        bet = BlackjackEngine.incrementBet(currentBet = bet, increment = 100, maxCash = 250)
+        assertEquals(160, bet)
+
+        // Adding 300 beyond maxCash clamps cleanly to available cash
+        bet = BlackjackEngine.incrementBet(currentBet = bet, increment = 300, maxCash = 250)
+        assertEquals(250, bet)
+
+        // Zero or negative maxCash returns 0
+        assertEquals(0, BlackjackEngine.incrementBet(currentBet = 50, increment = 10, maxCash = 0))
+    }
 }

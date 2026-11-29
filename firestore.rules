@@ -1,0 +1,192 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Collection: rooms
+// Document ID: 6-character uppercase lobby code matching ^[A-HJ-NP-Z2-9]{6}$
+// Fields:
+//   - code: string (required, immutable, == document ID, 6 chars)
+//   - hostUid: string (required, immutable, 1..128 chars, == creator auth.uid)
+//   - status: string (required, one of 'WAITING', 'IN_GAME', 'CLOSED')
+//   - syncSeq: int (required, >= 0, monotonically non-decreasing on update)
+//   - lobbyPayload: string (required, 0..16384 chars, encoded LobbyUpdated)
+//   - gameSyncPayload: string (required, 0..131072 chars, encoded GameSync or '')
+//   - memberUids: list<string> (required, 1..4 UID strings each 1..128 chars)
+//   - updatedAt: int (required, epoch millis > 0)
+//
+// Subcollection: rooms/{roomCode}/actions
+// Document ID: auto-generated or client-generated action ID
+// Fields:
+//   - senderUid: string (required, immutable, 1..128 chars, == request.auth.uid)
+//   - payload: string (required, immutable, 1..4096 chars, encoded ClientMessage)
+//   - createdAt: int (required, immutable, epoch millis > 0)
+//
+// Subcollection: rooms/{roomCode}/notices
+// Document ID: targetUid (Firebase Auth UID of the recipient)
+// Fields:
+//   - targetUid: string (required, == document ID, 1..128 chars)
+//   - seq: int (required, >= 1)
+//   - sessionPayload: string (required, 0..1024 chars, encoded SessionAssigned or '')
+//   - errorPayload: string (required, 0..2048 chars, encoded ErrorNotice or '')
+//   - errorSeq: int (required, >= 0)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isValidUidString(val) {
+      return val is string && val.size() >= 1 && val.size() <= 128;
+    }
+
+    function isValidRoomCode(code) {
+      return code is string && code.size() == 6 && code.matches('^[A-HJ-NP-Z2-9]{6}$');
+    }
+
+    function parentRoomPath(roomCode) {
+      return /databases/$(database)/documents/rooms/$(roomCode);
+    }
+
+    function parentRoomExists(roomCode) {
+      return exists(parentRoomPath(roomCode));
+    }
+
+    function isRoomHost(roomCode) {
+      return isAuthenticated() &&
+        parentRoomExists(roomCode) &&
+        get(parentRoomPath(roomCode)).data.hostUid == request.auth.uid;
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidMemberUidsList(uids) {
+      return uids is list &&
+        uids.size() >= 1 &&
+        uids.size() <= 4 &&
+        isValidUidString(uids[0]) &&
+        (uids.size() < 2 || isValidUidString(uids[1])) &&
+        (uids.size() < 3 || isValidUidString(uids[2])) &&
+        (uids.size() < 4 || isValidUidString(uids[3]));
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update)
+    // ===============================================================
+
+    function isValidRoomData(roomCode, data) {
+      return data.keys().hasAll([
+          'code', 'hostUid', 'status', 'syncSeq',
+          'lobbyPayload', 'gameSyncPayload', 'memberUids', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'code', 'hostUid', 'status', 'syncSeq',
+          'lobbyPayload', 'gameSyncPayload', 'memberUids', 'updatedAt'
+        ]) &&
+        isValidRoomCode(roomCode) &&
+        data.code == roomCode &&
+        isValidUidString(data.hostUid) &&
+        data.status in ['WAITING', 'IN_GAME', 'CLOSED'] &&
+        data.syncSeq is int && data.syncSeq >= 0 &&
+        data.lobbyPayload is string && data.lobbyPayload.size() <= 16384 &&
+        data.gameSyncPayload is string && data.gameSyncPayload.size() <= 131072 &&
+        isValidMemberUidsList(data.memberUids) &&
+        data.hostUid in data.memberUids &&
+        data.updatedAt is int && data.updatedAt > 0;
+    }
+
+    function isValidRoomStatusTransition(prevStatus, nextStatus) {
+      return (prevStatus == 'WAITING' && nextStatus in ['WAITING', 'IN_GAME', 'CLOSED']) ||
+        (prevStatus == 'IN_GAME' && nextStatus in ['IN_GAME', 'CLOSED']) ||
+        (prevStatus == 'CLOSED' && nextStatus == 'CLOSED');
+    }
+
+    function isValidActionData(data) {
+      return data.keys().hasAll(['senderUid', 'payload', 'createdAt']) &&
+        data.keys().hasOnly(['senderUid', 'payload', 'createdAt']) &&
+        isValidUidString(data.senderUid) &&
+        data.payload is string && data.payload.size() >= 1 && data.payload.size() <= 4096 &&
+        data.createdAt is int && data.createdAt > 0;
+    }
+
+    function isValidNoticeData(targetUid, data) {
+      return data.keys().hasAll(['targetUid', 'seq', 'sessionPayload', 'errorPayload', 'errorSeq']) &&
+        data.keys().hasOnly(['targetUid', 'seq', 'sessionPayload', 'errorPayload', 'errorSeq']) &&
+        isValidUidString(targetUid) &&
+        data.targetUid == targetUid &&
+        data.seq is int && data.seq >= 1 &&
+        data.sessionPayload is string && data.sessionPayload.size() <= 1024 &&
+        data.errorPayload is string && data.errorPayload.size() <= 2048 &&
+        data.errorSeq is int && data.errorSeq >= 0;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    match /rooms/{roomCode} {
+      // Allow get by exact 6-char lobby code for authenticated players; deny collection listing
+      allow get: if isAuthenticated() && isValidRoomCode(roomCode);
+      allow list: if false;
+
+      // Only the authenticated host can create a room with their own hostUid in WAITING status
+      allow create: if isAuthenticated() &&
+        request.resource.data.hostUid == request.auth.uid &&
+        request.resource.data.status == 'WAITING' &&
+        isValidRoomData(roomCode, request.resource.data);
+
+      // Only the host can update authoritative lobby/game state; code & hostUid are immutable
+      allow update: if isOwner(resource.data.hostUid) &&
+        areImmutableFieldsUnchanged(['code', 'hostUid']) &&
+        request.resource.data.syncSeq >= resource.data.syncSeq &&
+        isValidRoomStatusTransition(resource.data.status, request.resource.data.status) &&
+        isValidRoomData(roomCode, request.resource.data);
+
+      allow delete: if isOwner(resource.data.hostUid);
+
+      match /actions/{actionId} {
+        // Only the room host reads and deletes incoming player actions
+        allow read, delete: if isRoomHost(roomCode);
+
+        // Any authenticated player can submit an immutable action signed with their own UID
+        allow create: if isAuthenticated() &&
+          parentRoomExists(roomCode) &&
+          request.resource.data.senderUid == request.auth.uid &&
+          isValidActionData(request.resource.data);
+
+        allow update: if false;
+      }
+
+      match /notices/{targetUid} {
+        // Each player can only read their own notice document; host can manage all notices in room
+        allow get: if isOwner(targetUid) || isRoomHost(roomCode);
+        allow list: if isRoomHost(roomCode);
+
+        allow create, update: if isRoomHost(roomCode) &&
+          isValidNoticeData(targetUid, request.resource.data);
+
+        allow delete: if isRoomHost(roomCode);
+      }
+    }
+
+    // Default deny everything else
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

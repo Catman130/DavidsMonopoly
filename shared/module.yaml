@@ -12,9 +12,20 @@ dependencies:
   - $compose.hotReload.runtimeApi
   - $libs.androidx.lifecycle.viewmodel.compose
   - $libs.androidx.lifecycle.runtime.compose
+  - $libs.ktor.client.core
+
+dependencies@jvm:
+  - $libs.ktor.client.cio
 
 dependencies@android:
   - $compose.uiTooling
+  - $libs.ktor.client.cio
+
+dependencies@wasmJs:
+  - $libs.ktor.client.js
+
+test-dependencies:
+  - $libs.kotlinx.coroutines.test
 
 settings:
   compose:

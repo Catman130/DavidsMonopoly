@@ -2,14 +2,29 @@ package com.example.davidsmonopoly.game
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.davidsmonopoly.data.BoardCatalog
+import com.example.davidsmonopoly.getPlatform
+import com.example.davidsmonopoly.model.AiPersonality
 import com.example.davidsmonopoly.model.GameUiState
+import com.example.davidsmonopoly.model.PawnType
 import com.example.davidsmonopoly.model.PlayerSetupConfig
 import com.example.davidsmonopoly.model.TurnPhase
+import com.example.davidsmonopoly.multiplayer.ClientMessage
+import com.example.davidsmonopoly.multiplayer.ConnectionStatus
+import com.example.davidsmonopoly.multiplayer.FirestoreMultiplayerTransport
+import com.example.davidsmonopoly.multiplayer.LobbyCodeGenerator
+import com.example.davidsmonopoly.multiplayer.MultiplayerTransport
+import com.example.davidsmonopoly.multiplayer.OnlineGameAction
+import com.example.davidsmonopoly.multiplayer.OnlineGameSyncPayload
+import com.example.davidsmonopoly.multiplayer.OnlineSessionState
+import com.example.davidsmonopoly.multiplayer.ServerMessage
 import com.example.davidsmonopoly.storage.GameSaveStorage
 import com.example.davidsmonopoly.storage.InMemoryGameSaveStorage
 import com.example.davidsmonopoly.storage.SAVE_SLOT_COUNT
 import com.example.davidsmonopoly.storage.SaveGameCodec
 import com.example.davidsmonopoly.storage.SaveSlotSummary
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,6 +36,7 @@ import kotlinx.coroutines.launch
 class MonopolyViewModel(
     private val engine: MonopolyGameEngine = MonopolyGameEngine(),
     private val saveStorage: GameSaveStorage = InMemoryGameSaveStorage(),
+    private val multiplayerTransport: MultiplayerTransport = FirestoreMultiplayerTransport(),
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(GameUiState(saveSlots = loadAllSlotSummaries()))
@@ -28,6 +44,389 @@ class MonopolyViewModel(
 
     private var activeTurnJob: Job? = null
     private var blackjackAnimationJob: Job? = null
+
+    private var latestReceivedTurnSummarySeq: Long = 0L
+    private var lastDismissedTurnSummarySeq: Long = 0L
+
+    private val eventCardById by lazy {
+        (BoardCatalog.createSignalDeck() + BoardCatalog.createAnomalyDeck()).associateBy { it.id }
+    }
+
+    init {
+        viewModelScope.launch {
+            multiplayerTransport.connectionStatus.collect { status ->
+                _uiState.update { state ->
+                    val session = state.onlineSession ?: return@update state
+                    val err = if (status == ConnectionStatus.ERROR) {
+                        multiplayerTransport.lastError.value ?: session.errorMessage
+                    } else if (status == ConnectionStatus.CONNECTED) {
+                        session.errorMessage
+                    } else {
+                        session.errorMessage
+                    }
+                    state.copy(
+                        onlineSession = session.copy(
+                            connectionStatus = status,
+                            errorMessage = err,
+                        ),
+                    )
+                }
+            }
+        }
+        viewModelScope.launch {
+            multiplayerTransport.incoming.collect { message ->
+                handleServerMessage(message)
+            }
+        }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        activeTurnJob?.cancel()
+        blackjackAnimationJob?.cancel()
+        CoroutineScope(Dispatchers.Default).launch {
+            runCatching { multiplayerTransport.disconnect() }
+        }
+    }
+
+    // --- Online Multiplayer Lobby & Connection API ---
+
+    fun openOnlineLobby(defaultServerUrl: String = getPlatform().defaultServerUrl) {
+        _uiState.update { state ->
+            val session = state.onlineSession ?: OnlineSessionState(serverUrl = defaultServerUrl)
+            state.copy(
+                isOnlineLobbyOpen = true,
+                onlineSession = session,
+            )
+        }
+    }
+
+    fun closeOnlineLobby() {
+        leaveOnlineSession()
+    }
+
+    fun clearOnlineError() {
+        _uiState.update { state ->
+            val session = state.onlineSession ?: return@update state
+            state.copy(onlineSession = session.copy(errorMessage = null))
+        }
+    }
+
+    fun createOnlineLobby(serverUrl: String, displayName: String) {
+        val trimmedUrl = serverUrl.trim().ifEmpty { getPlatform().defaultServerUrl }
+        val trimmedName = displayName.trim().ifEmpty { "Commander" }
+        activeTurnJob?.cancel()
+        blackjackAnimationJob?.cancel()
+        latestReceivedTurnSummarySeq = 0L
+        lastDismissedTurnSummarySeq = 0L
+
+        _uiState.update { state ->
+            state.copy(
+                isOnlineLobbyOpen = true,
+                onlineSession = OnlineSessionState(
+                    serverUrl = trimmedUrl,
+                    connectionStatus = ConnectionStatus.CONNECTING,
+                    errorMessage = null,
+                ),
+            )
+        }
+
+        viewModelScope.launch {
+            val ok = multiplayerTransport.connect(trimmedUrl)
+            if (ok) {
+                multiplayerTransport.send(ClientMessage.CreateLobby(displayName = trimmedName))
+            } else {
+                val err = multiplayerTransport.lastError.value ?: "Could not connect to $trimmedUrl"
+                _uiState.update { state ->
+                    val s = state.onlineSession ?: OnlineSessionState(serverUrl = trimmedUrl)
+                    state.copy(
+                        onlineSession = s.copy(
+                            connectionStatus = ConnectionStatus.ERROR,
+                            errorMessage = err,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    fun joinOnlineLobby(serverUrl: String, roomCode: String, displayName: String) {
+        val trimmedUrl = serverUrl.trim().ifEmpty { getPlatform().defaultServerUrl }
+        val normalizedCode = LobbyCodeGenerator.normalize(roomCode)
+        val trimmedName = displayName.trim().ifEmpty { "Pilot" }
+
+        if (normalizedCode.length != LobbyCodeGenerator.CODE_LENGTH) {
+            _uiState.update { state ->
+                val s = state.onlineSession ?: OnlineSessionState(serverUrl = trimmedUrl)
+                state.copy(
+                    isOnlineLobbyOpen = true,
+                    onlineSession = s.copy(
+                        serverUrl = trimmedUrl,
+                        errorMessage = "Enter a 6-character lobby code.",
+                    ),
+                )
+            }
+            return
+        }
+
+        activeTurnJob?.cancel()
+        blackjackAnimationJob?.cancel()
+        latestReceivedTurnSummarySeq = 0L
+        lastDismissedTurnSummarySeq = 0L
+
+        _uiState.update { state ->
+            state.copy(
+                isOnlineLobbyOpen = true,
+                onlineSession = OnlineSessionState(
+                    serverUrl = trimmedUrl,
+                    roomCode = normalizedCode,
+                    connectionStatus = ConnectionStatus.CONNECTING,
+                    errorMessage = null,
+                ),
+            )
+        }
+
+        viewModelScope.launch {
+            val ok = multiplayerTransport.connect(trimmedUrl)
+            if (ok) {
+                multiplayerTransport.send(
+                    ClientMessage.JoinLobby(
+                        roomCode = normalizedCode,
+                        displayName = trimmedName,
+                    ),
+                )
+            } else {
+                val err = multiplayerTransport.lastError.value ?: "Could not connect to $trimmedUrl"
+                _uiState.update { state ->
+                    val s = state.onlineSession ?: OnlineSessionState(serverUrl = trimmedUrl)
+                    state.copy(
+                        onlineSession = s.copy(
+                            connectionStatus = ConnectionStatus.ERROR,
+                            errorMessage = err,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    fun reconnectOnlineSession() {
+        val session = _uiState.value.onlineSession ?: return
+        if (session.roomCode.isEmpty() || session.clientId.isEmpty()) return
+        _uiState.update { state ->
+            state.copy(
+                onlineSession = session.copy(
+                    connectionStatus = ConnectionStatus.RECONNECTING,
+                    errorMessage = null,
+                ),
+            )
+        }
+        viewModelScope.launch {
+            val ok = multiplayerTransport.connect(session.serverUrl)
+            if (ok) {
+                multiplayerTransport.send(
+                    ClientMessage.Reconnect(
+                        roomCode = session.roomCode,
+                        clientId = session.clientId,
+                    ),
+                )
+            } else {
+                val err = multiplayerTransport.lastError.value ?: "Reconnection failed"
+                _uiState.update { state ->
+                    val s = state.onlineSession ?: return@update state
+                    state.copy(
+                        onlineSession = s.copy(
+                            connectionStatus = ConnectionStatus.ERROR,
+                            errorMessage = err,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    fun updateOnlineProfile(displayName: String, pawn: PawnType) {
+        sendClientMessage(ClientMessage.UpdateProfile(displayName = displayName, pawn = pawn))
+    }
+
+    fun setOnlineReady(isReady: Boolean) {
+        sendClientMessage(ClientMessage.SetReady(isReady = isReady))
+    }
+
+    fun addOnlineAiBot(name: String, pawn: PawnType, personality: AiPersonality) {
+        sendClientMessage(ClientMessage.AddAiBot(name = name, pawn = pawn, personality = personality))
+    }
+
+    fun updateOnlineAiBot(botId: String, name: String, pawn: PawnType, personality: AiPersonality) {
+        sendClientMessage(
+            ClientMessage.UpdateAiBot(
+                botId = botId,
+                name = name,
+                pawn = pawn,
+                personality = personality,
+            ),
+        )
+    }
+
+    fun removeOnlineAiBot(botId: String) {
+        sendClientMessage(ClientMessage.RemoveAiBot(botId = botId))
+    }
+
+    fun startOnlineMatch() {
+        sendClientMessage(ClientMessage.StartMatch)
+    }
+
+    fun leaveOnlineSession() {
+        activeTurnJob?.cancel()
+        blackjackAnimationJob?.cancel()
+        latestReceivedTurnSummarySeq = 0L
+        lastDismissedTurnSummarySeq = 0L
+        viewModelScope.launch {
+            runCatching { multiplayerTransport.send(ClientMessage.LeaveLobby) }
+            runCatching { multiplayerTransport.disconnect() }
+        }
+        _uiState.value = GameUiState(saveSlots = loadAllSlotSummaries())
+    }
+
+    private fun sendClientMessage(message: ClientMessage) {
+        viewModelScope.launch {
+            val ok = multiplayerTransport.send(message)
+            if (!ok) {
+                _uiState.update { state ->
+                    val s = state.onlineSession ?: return@update state
+                    state.copy(
+                        onlineSession = s.copy(
+                            errorMessage = multiplayerTransport.lastError.value ?: "Not connected to server.",
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    private fun sendOnlineAction(action: OnlineGameAction) {
+        sendClientMessage(ClientMessage.GameAction(action))
+    }
+
+    private fun handleServerMessage(message: ServerMessage) {
+        when (message) {
+            is ServerMessage.SessionAssigned -> {
+                _uiState.update { state ->
+                    val session = state.onlineSession ?: OnlineSessionState(serverUrl = getPlatform().defaultServerUrl)
+                    state.copy(
+                        onlineSession = session.copy(
+                            clientId = message.clientId,
+                            roomCode = message.roomCode,
+                            connectionStatus = ConnectionStatus.CONNECTED,
+                            errorMessage = null,
+                        ),
+                    )
+                }
+            }
+
+            is ServerMessage.LobbyUpdated -> {
+                _uiState.update { state ->
+                    val session = state.onlineSession ?: OnlineSessionState(serverUrl = getPlatform().defaultServerUrl)
+                    val localSeat = message.lobby.memberById(session.clientId)?.seatPlayerId ?: session.localPlayerId
+                    state.copy(
+                        onlineSession = session.copy(
+                            roomCode = message.lobby.code,
+                            localPlayerId = localSeat,
+                            lobby = message.lobby,
+                            connectionStatus = ConnectionStatus.CONNECTED,
+                            errorMessage = null,
+                        ),
+                    )
+                }
+            }
+
+            is ServerMessage.GameSync -> {
+                applyOnlineGameSync(message.payload)
+            }
+
+            is ServerMessage.ErrorNotice -> {
+                _uiState.update { state ->
+                    val session = state.onlineSession
+                    state.copy(
+                        onlineSession = session?.copy(errorMessage = message.message),
+                        floatingNotice = if (state.isGameStarted) message.message else state.floatingNotice,
+                    )
+                }
+            }
+
+            is ServerMessage.LobbyClosed -> {
+                _uiState.update { state ->
+                    val session = state.onlineSession
+                    state.copy(
+                        isGameStarted = false,
+                        isOnlineLobbyOpen = true,
+                        onlineSession = session?.copy(
+                            lobby = null,
+                            connectionStatus = ConnectionStatus.DISCONNECTED,
+                            errorMessage = message.reason,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    private fun applyOnlineGameSync(payload: OnlineGameSyncPayload) {
+        if (payload.completedTurnSummarySeq > latestReceivedTurnSummarySeq) {
+            latestReceivedTurnSummarySeq = payload.completedTurnSummarySeq
+        }
+
+        _uiState.update { prev ->
+            val tiles = prev.tiles.ifEmpty { BoardCatalog.createBoardTiles() }
+            val activeEventCard = payload.activeEventCardId?.let { eventCardById[it] }
+            val showSummary = if (
+                payload.completedTurnSummary != null &&
+                payload.completedTurnSummarySeq > lastDismissedTurnSummarySeq &&
+                payload.turnPhase != TurnPhase.GAME_OVER
+            ) {
+                payload.completedTurnSummary
+            } else {
+                null
+            }
+
+            val turnOrLaunchChanged = !prev.isGameStarted || prev.currentPlayerIndex != payload.currentPlayerIndex
+            val focusPos = payload.players.getOrNull(payload.currentPlayerIndex)?.position ?: prev.cameraFocusTileIndex
+            val nextFocusId = if (turnOrLaunchChanged) prev.cameraFocusRequestId + 1L else prev.cameraFocusRequestId
+
+            val updatedSession = prev.onlineSession?.copy(
+                connectedPlayerIds = payload.connectedPlayerIds,
+                errorMessage = null,
+            )
+
+            prev.copy(
+                isGameStarted = true,
+                isOnlineLobbyOpen = false,
+                turnNumber = payload.turnNumber,
+                tiles = tiles,
+                players = payload.players,
+                currentPlayerIndex = payload.currentPlayerIndex,
+                ownerships = payload.ownerships,
+                lastDice = payload.lastDice,
+                hasRolledThisTurn = payload.hasRolledThisTurn,
+                hasPlayedBlackjackThisTurn = payload.hasPlayedBlackjackThisTurn,
+                turnPhase = payload.turnPhase,
+                isMoving = payload.isMoving,
+                activeEventCard = activeEventCard,
+                offeredPropertyTileIndex = payload.offeredPropertyTileIndex,
+                statusBanner = payload.statusBanner,
+                floatingNotice = payload.floatingNotice,
+                logs = payload.logs,
+                winnerId = payload.winnerId,
+                activeBlackjackSession = payload.activeBlackjackSession,
+                pendingTurnSummary = showSummary,
+                cameraFocusRequestId = nextFocusId,
+                cameraFocusTileIndex = focusPos,
+                onlineSession = updatedSession,
+            )
+        }
+    }
+
+    // --- Offline Local Save & Setup API ---
 
     fun refreshSaveSlots() {
         val summaries = loadAllSlotSummaries()
@@ -47,7 +446,7 @@ class MonopolyViewModel(
 
     fun saveToSlot(slotId: Int): Boolean {
         val state = _uiState.value
-        if (!state.isGameStarted || state.isMoving || state.activeBlackjackSession != null) return false
+        if (state.isOnlineGame || !state.isGameStarted || state.isMoving || state.activeBlackjackSession != null) return false
         return persistToSlot(slotId, showNotice = "Saved to Slot $slotId")
     }
 
@@ -82,6 +481,10 @@ class MonopolyViewModel(
     }
 
     fun saveAndReturnToSetup() {
+        if (_uiState.value.isOnlineGame) {
+            leaveOnlineSession()
+            return
+        }
         val slotId = _uiState.value.activeSaveSlotId
         if (slotId != null && _uiState.value.isGameStarted && !_uiState.value.isMoving) {
             persistToSlot(slotId, showNotice = null)
@@ -90,6 +493,10 @@ class MonopolyViewModel(
     }
 
     fun returnToSetup() {
+        if (_uiState.value.isOnlineGame) {
+            leaveOnlineSession()
+            return
+        }
         activeTurnJob?.cancel()
         blackjackAnimationJob?.cancel()
         _uiState.value = GameUiState(saveSlots = loadAllSlotSummaries())
@@ -100,12 +507,19 @@ class MonopolyViewModel(
     }
 
     fun dismissTurnSummary() {
-        if (_uiState.value.pendingTurnSummary == null) return
+        val state = _uiState.value
+        if (state.pendingTurnSummary == null) return
+        if (state.isOnlineGame) {
+            lastDismissedTurnSummarySeq = latestReceivedTurnSummarySeq
+            _uiState.update { it.copy(pendingTurnSummary = null) }
+            return
+        }
         _uiState.update { it.copy(pendingTurnSummary = null) }
         scheduleAiTurnIfNeeded()
     }
 
     fun toggleForceNextRollToBuyableProperty() {
+        if (_uiState.value.isOnlineGame) return
         _uiState.update { state ->
             val nextEnabled = !state.forceNextHumanRollToBuyableProperty
             state.copy(
@@ -131,6 +545,11 @@ class MonopolyViewModel(
 
     fun onPayStasisBail() {
         val state = _uiState.value
+        if (state.isOnlineGame) {
+            if (!state.isLocalPlayersTurn || state.isMoving || state.turnPhase != TurnPhase.AWAITING_ROLL) return
+            sendOnlineAction(OnlineGameAction.PayStasisBail)
+            return
+        }
         val player = state.currentPlayer ?: return
         if (state.isMoving || state.turnPhase != TurnPhase.AWAITING_ROLL || player.isAi) return
         _uiState.value = engine.payStasisBail(state, player.id)
@@ -138,6 +557,11 @@ class MonopolyViewModel(
 
     fun onUseStasisPass() {
         val state = _uiState.value
+        if (state.isOnlineGame) {
+            if (!state.isLocalPlayersTurn || state.isMoving || state.turnPhase != TurnPhase.AWAITING_ROLL) return
+            sendOnlineAction(OnlineGameAction.UseStasisPass)
+            return
+        }
         val player = state.currentPlayer ?: return
         if (state.isMoving || state.turnPhase != TurnPhase.AWAITING_ROLL || player.isAi) return
         _uiState.value = engine.useStasisPass(state, player.id)
@@ -145,6 +569,11 @@ class MonopolyViewModel(
 
     fun onRollDiceClicked() {
         val state = _uiState.value
+        if (state.isOnlineGame) {
+            if (!state.isLocalPlayersTurn || state.isMoving || state.activeBlackjackSession != null || state.turnPhase != TurnPhase.AWAITING_ROLL) return
+            sendOnlineAction(OnlineGameAction.RollDice)
+            return
+        }
         val player = state.currentPlayer ?: return
         if (state.isMoving || state.activeBlackjackSession != null || state.turnPhase != TurnPhase.AWAITING_ROLL || player.isAi) return
         launchRollSequence(player.id)
@@ -152,15 +581,25 @@ class MonopolyViewModel(
 
     fun onOpenBlackjack() {
         val state = _uiState.value
+        if (state.isOnlineGame) {
+            if (!state.isLocalPlayersTurn || state.isMoving || state.activeBlackjackSession != null) return
+            sendOnlineAction(OnlineGameAction.OpenBlackjack)
+            return
+        }
         val player = state.currentPlayer ?: return
         _uiState.value = engine.openBlackjack(state, player.id)
     }
 
     fun onStartBlackjackHand(betAmount: Int) {
         val state = _uiState.value
-        val player = state.currentPlayer ?: return
         val session = state.activeBlackjackSession ?: return
         if (session.phase != BlackjackPhase.BETTING || session.isAnimating) return
+        if (state.isOnlineGame) {
+            if (!state.isLocalPlayersTurn) return
+            sendOnlineAction(OnlineGameAction.StartBlackjackHand(betAmount))
+            return
+        }
+        val player = state.currentPlayer ?: return
 
         val dealtState = engine.startBlackjackRound(
             state = state,
@@ -201,9 +640,14 @@ class MonopolyViewModel(
 
     fun onBlackjackHit() {
         val state = _uiState.value
-        val player = state.currentPlayer ?: return
         val session = state.activeBlackjackSession ?: return
         if (session.phase != BlackjackPhase.PLAYER_TURN || session.isAnimating) return
+        if (state.isOnlineGame) {
+            if (!state.isLocalPlayersTurn) return
+            sendOnlineAction(OnlineGameAction.BlackjackHit)
+            return
+        }
+        val player = state.currentPlayer ?: return
 
         val prevRevealed = session.revealedCards
         val prevHandIndex = session.activeHandIndex
@@ -234,9 +678,14 @@ class MonopolyViewModel(
 
     fun onBlackjackStand() {
         val state = _uiState.value
-        val player = state.currentPlayer ?: return
         val session = state.activeBlackjackSession ?: return
         if (session.phase != BlackjackPhase.PLAYER_TURN || session.isAnimating) return
+        if (state.isOnlineGame) {
+            if (!state.isLocalPlayersTurn) return
+            sendOnlineAction(OnlineGameAction.BlackjackStand)
+            return
+        }
+        val player = state.currentPlayer ?: return
 
         val prevRevealed = session.revealedCards
         val nextState = engine.blackjackStand(state, player.id, settleImmediately = false)
@@ -271,9 +720,14 @@ class MonopolyViewModel(
 
     fun onBlackjackDoubleDown() {
         val state = _uiState.value
-        val player = state.currentPlayer ?: return
         val session = state.activeBlackjackSession ?: return
         if (session.phase != BlackjackPhase.PLAYER_TURN || session.isAnimating) return
+        if (state.isOnlineGame) {
+            if (!state.isLocalPlayersTurn) return
+            sendOnlineAction(OnlineGameAction.BlackjackDoubleDown)
+            return
+        }
+        val player = state.currentPlayer ?: return
 
         val prevRevealed = session.revealedCards
         val prevHandIndex = session.activeHandIndex
@@ -305,9 +759,14 @@ class MonopolyViewModel(
 
     fun onBlackjackSplit() {
         val state = _uiState.value
-        val player = state.currentPlayer ?: return
         val session = state.activeBlackjackSession ?: return
         if (session.phase != BlackjackPhase.PLAYER_TURN || session.isAnimating) return
+        if (state.isOnlineGame) {
+            if (!state.isLocalPlayersTurn) return
+            sendOnlineAction(OnlineGameAction.BlackjackSplit)
+            return
+        }
+        val player = state.currentPlayer ?: return
 
         val prevRevealed = session.revealedCards
         val prevHandIndex = session.activeHandIndex
@@ -341,8 +800,14 @@ class MonopolyViewModel(
     }
 
     fun onCloseBlackjack() {
-        val session = _uiState.value.activeBlackjackSession ?: return
+        val state = _uiState.value
+        val session = state.activeBlackjackSession ?: return
         if (!session.canDismiss) return
+        if (state.isOnlineGame) {
+            if (!state.isLocalPlayersTurn) return
+            sendOnlineAction(OnlineGameAction.CloseBlackjack)
+            return
+        }
         blackjackAnimationJob?.cancel()
         _uiState.value = engine.closeBlackjack(_uiState.value)
     }
@@ -406,6 +871,11 @@ class MonopolyViewModel(
 
     fun onBuyOfferedProperty() {
         val state = _uiState.value
+        if (state.isOnlineGame) {
+            if (!state.isLocalPlayersTurn || state.turnPhase != TurnPhase.OFFER_PURCHASE) return
+            sendOnlineAction(OnlineGameAction.BuyProperty)
+            return
+        }
         val player = state.currentPlayer ?: return
         if (state.turnPhase != TurnPhase.OFFER_PURCHASE || player.isAi) return
         _uiState.value = engine.buyOfferedProperty(state, player.id)
@@ -413,6 +883,11 @@ class MonopolyViewModel(
 
     fun onDeclineOfferedProperty() {
         val state = _uiState.value
+        if (state.isOnlineGame) {
+            if (!state.isLocalPlayersTurn || state.turnPhase != TurnPhase.OFFER_PURCHASE) return
+            sendOnlineAction(OnlineGameAction.DeclineProperty)
+            return
+        }
         val player = state.currentPlayer ?: return
         if (state.turnPhase != TurnPhase.OFFER_PURCHASE || player.isAi) return
         _uiState.value = engine.declineOfferedProperty(state, player.id)
@@ -420,6 +895,11 @@ class MonopolyViewModel(
 
     fun onConfirmEventCard() {
         val state = _uiState.value
+        if (state.isOnlineGame) {
+            if (!state.isLocalPlayersTurn || state.turnPhase != TurnPhase.SHOWING_EVENT_CARD) return
+            sendOnlineAction(OnlineGameAction.ConfirmEventCard)
+            return
+        }
         val player = state.currentPlayer ?: return
         if (state.turnPhase != TurnPhase.SHOWING_EVENT_CARD || player.isAi) return
         activeTurnJob?.cancel()
@@ -430,6 +910,11 @@ class MonopolyViewModel(
 
     fun onUpgradeProperty(tileIndex: Int) {
         val state = _uiState.value
+        if (state.isOnlineGame) {
+            if (!state.isLocalPlayersTurn || state.isMoving || state.turnPhase == TurnPhase.GAME_OVER) return
+            sendOnlineAction(OnlineGameAction.UpgradeProperty(tileIndex))
+            return
+        }
         val player = state.currentPlayer ?: return
         if (state.isMoving || player.isAi || state.turnPhase == TurnPhase.GAME_OVER) return
         _uiState.value = engine.upgradeProperty(state, player.id, tileIndex)
@@ -437,6 +922,11 @@ class MonopolyViewModel(
 
     fun onDowngradeProperty(tileIndex: Int) {
         val state = _uiState.value
+        if (state.isOnlineGame) {
+            if (!state.isLocalPlayersTurn || state.isMoving || state.turnPhase == TurnPhase.GAME_OVER) return
+            sendOnlineAction(OnlineGameAction.DowngradeProperty(tileIndex))
+            return
+        }
         val player = state.currentPlayer ?: return
         if (state.isMoving || player.isAi || state.turnPhase == TurnPhase.GAME_OVER) return
         _uiState.value = engine.downgradeProperty(state, player.id, tileIndex)
@@ -444,6 +934,11 @@ class MonopolyViewModel(
 
     fun onEndTurnClicked() {
         val state = _uiState.value
+        if (state.isOnlineGame) {
+            if (!state.isLocalPlayersTurn || state.isMoving || state.activeBlackjackSession != null || state.turnPhase != TurnPhase.TURN_COMPLETE) return
+            sendOnlineAction(OnlineGameAction.EndTurn)
+            return
+        }
         val player = state.currentPlayer ?: return
         if (state.isMoving || state.activeBlackjackSession != null || state.turnPhase != TurnPhase.TURN_COMPLETE || player.isAi) return
         _uiState.value = engine.advanceToNextPlayer(state)
@@ -592,6 +1087,7 @@ class MonopolyViewModel(
 
     private fun scheduleAiTurnIfNeeded() {
         val state = _uiState.value
+        if (state.isOnlineGame) return
         val current = state.currentPlayer ?: return
         if (!state.isGameStarted || !current.isAi || state.turnPhase == TurnPhase.GAME_OVER) return
         if (state.pendingTurnSummary != null) return
@@ -695,8 +1191,8 @@ class MonopolyViewModel(
     companion object {
         const val STEP_DELAY_MS = 320L
         const val PRE_MOVE_LOCK_DELAY_MS = 220L
-        const val CARD_BACK_PAUSE_MS = 1500L
-        const val CARD_FLIP_ANIM_MS = 480L
+        const val CARD_BACK_PAUSE_MS = 450L
+        const val CARD_FLIP_ANIM_MS = 380L
         private const val AI_THINK_DELAY_MS = 550L
         private const val AI_ACTION_DELAY_MS = 500L
         private const val AI_CARD_READ_DELAY_MS = CARD_BACK_PAUSE_MS + CARD_FLIP_ANIM_MS + 1100L

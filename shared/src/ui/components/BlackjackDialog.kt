@@ -25,8 +25,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -66,6 +64,7 @@ import kotlin.math.sin
 fun BlackjackDialog(
     session: BlackjackSession,
     player: Player,
+    isInteractive: Boolean = true,
     onDeal: (Int) -> Unit,
     onHit: () -> Unit,
     onStand: () -> Unit,
@@ -73,7 +72,7 @@ fun BlackjackDialog(
     onSplit: () -> Unit,
     onClose: () -> Unit,
 ) {
-    val canDismiss = session.canDismiss
+    val canDismiss = isInteractive && session.canDismiss
 
     Dialog(
         onDismissRequest = { if (canDismiss) onClose() },
@@ -104,10 +103,14 @@ fun BlackjackDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "NEBULA CASINO • 1 ROUND / TURN",
-                            color = NebulaColors.AnomalyViolet,
+                            text = if (isInteractive) {
+                                "NEBULA CASINO • 1 ROUND / TURN"
+                            } else {
+                                "LIVE TABLE • WATCHING ${player.name.uppercase()}"
+                            },
+                            color = if (isInteractive) NebulaColors.AnomalyViolet else NebulaColors.CyanGlow,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.ExtraBold,
                             letterSpacing = 1.3.sp,
@@ -129,7 +132,7 @@ fun BlackjackDialog(
                             horizontalAlignment = Alignment.End,
                         ) {
                             Text(
-                                text = "CREDITS",
+                                text = if (isInteractive) "CREDITS" else player.name.uppercase(),
                                 color = NebulaColors.TextSecondary,
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.Bold,
@@ -145,15 +148,21 @@ fun BlackjackDialog(
                 }
 
                 when (session.phase) {
-                    BlackjackPhase.BETTING -> BlackjackBettingContent(
-                        availableCash = player.cash,
-                        onDeal = onDeal,
-                        onCancel = onClose,
-                    )
+                    BlackjackPhase.BETTING -> if (isInteractive) {
+                        BlackjackBettingContent(
+                            availableCash = player.cash,
+                            onDeal = onDeal,
+                            onCancel = onClose,
+                        )
+                    } else {
+                        BlackjackSpectatorWaitingContent(playerName = player.name)
+                    }
 
                     BlackjackPhase.PLAYER_TURN, BlackjackPhase.RESOLVED -> BlackjackTableContent(
                         session = session,
+                        playerName = player.name,
                         availableCash = player.cash,
+                        isInteractive = isInteractive,
                         onHit = onHit,
                         onStand = onStand,
                         onDoubleDown = onDoubleDown,
@@ -167,14 +176,50 @@ fun BlackjackDialog(
 }
 
 @Composable
+private fun BlackjackSpectatorWaitingContent(playerName: String) {
+    Surface(
+        color = NebulaColors.SpaceSurfaceHigh,
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, NebulaColors.CyanGlow.copy(alpha = 0.55f)),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = "PLACING WAGER...",
+                color = NebulaColors.CyanGlow,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 1.4.sp,
+            )
+            Text(
+                text = "$playerName is choosing a bet at Orbital Blackjack.",
+                color = NebulaColors.TextPrimary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                text = "Cards will deal and flip live here once the wager is locked in.",
+                color = NebulaColors.TextSecondary,
+                fontSize = 12.sp,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
+@Composable
 private fun BlackjackBettingContent(
     availableCash: Int,
     onDeal: (Int) -> Unit,
     onCancel: () -> Unit,
 ) {
-    val defaultBet = BlackjackEngine.PRESET_BETS.firstOrNull { it <= availableCash } ?: availableCash.coerceAtLeast(1)
-    var betText by remember(availableCash) { mutableStateOf(defaultBet.toString()) }
+    var betText by remember(availableCash) { mutableStateOf("") }
     val parsedBet = betText.toIntOrNull()
+    val currentBet = (parsedBet ?: 0).coerceAtLeast(0)
     val isValidBet = parsedBet != null && parsedBet in 1..availableCash
 
     Surface(
@@ -194,53 +239,61 @@ private fun BlackjackBettingContent(
                 letterSpacing = 1.sp,
             )
             Text(
-                text = "Blackjack pays 3:2 • Dealer stands on 17 • Double Down & Split pairs supported.",
+                text = "Tap chip buttons to add to your wager • Blackjack pays 3:2 • Dealer stands on 17.",
                 color = NebulaColors.TextSecondary,
                 fontSize = 12.sp,
                 lineHeight = 16.sp,
             )
 
-            // Preset bet buttons: 10, 50, 100, 300
+            // Incremental chip buttons: +10, +50, +100, +300
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                for (preset in BlackjackEngine.PRESET_BETS) {
-                    val affordable = availableCash >= preset
-                    val selected = parsedBet == preset
-                    FilterChip(
-                        selected = selected,
-                        enabled = affordable,
-                        onClick = { betText = preset.toString() },
-                        label = {
-                            Text(
-                                text = "₵$preset",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.fillMaxWidth(),
+                for (increment in BlackjackEngine.PRESET_BETS) {
+                    val canAdd = availableCash > 0 && currentBet + increment <= availableCash
+                    OutlinedButton(
+                        onClick = {
+                            val updated = BlackjackEngine.incrementBet(
+                                currentBet = currentBet,
+                                increment = increment,
+                                maxCash = availableCash,
                             )
+                            betText = if (updated > 0) updated.toString() else ""
                         },
-                        modifier = Modifier.weight(1f),
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = NebulaColors.GoldUpgrade.copy(alpha = 0.24f),
-                            selectedLabelColor = NebulaColors.GoldUpgrade,
+                        enabled = canAdd,
+                        modifier = Modifier.weight(1f).height(38.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = if (canAdd) {
+                                NebulaColors.GoldUpgrade.copy(alpha = 0.14f)
+                            } else {
+                                Color.Transparent
+                            },
+                            contentColor = NebulaColors.GoldUpgrade,
+                            disabledContentColor = NebulaColors.TextMuted,
                         ),
-                        border = FilterChipDefaults.filterChipBorder(
-                            enabled = affordable,
-                            selected = selected,
-                            borderColor = NebulaColors.TileBorder,
-                            selectedBorderColor = NebulaColors.GoldUpgrade,
+                        border = BorderStroke(
+                            1.dp,
+                            if (canAdd) NebulaColors.GoldUpgrade.copy(alpha = 0.7f) else NebulaColors.TileBorder.copy(alpha = 0.45f),
                         ),
-                    )
+                    ) {
+                        Text(
+                            text = "+₵$increment",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
 
-            // Custom bet input + All-In quick button
+            // Custom bet input + Clear / Max quick buttons
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 OutlinedTextField(
                     value = betText,
@@ -248,7 +301,8 @@ private fun BlackjackBettingContent(
                         val digits = raw.filter { it.isDigit() }.take(6)
                         betText = digits
                     },
-                    label = { Text("Custom Bet (₵1 – ₵$availableCash)") },
+                    label = { Text("Wager (₵1 – ₵$availableCash)") },
+                    placeholder = { Text("0", color = NebulaColors.TextMuted) },
                     prefix = { Text("₵", color = NebulaColors.GoldUpgrade, fontWeight = FontWeight.Bold) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -262,6 +316,23 @@ private fun BlackjackBettingContent(
                         unfocusedTextColor = NebulaColors.TextPrimary,
                     ),
                 )
+                OutlinedButton(
+                    onClick = { betText = "" },
+                    enabled = betText.isNotEmpty(),
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(
+                        1.dp,
+                        if (betText.isNotEmpty()) NebulaColors.TileBorder else NebulaColors.TileBorder.copy(alpha = 0.4f),
+                    ),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 14.dp),
+                ) {
+                    Text(
+                        text = "Clear",
+                        color = if (betText.isNotEmpty()) NebulaColors.TextSecondary else NebulaColors.TextMuted,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
                 OutlinedButton(
                     onClick = { betText = availableCash.toString() },
                     enabled = availableCash > 0,
@@ -320,7 +391,9 @@ private fun BlackjackBettingContent(
 @Composable
 private fun BlackjackTableContent(
     session: BlackjackSession,
+    playerName: String,
     availableCash: Int,
+    isInteractive: Boolean,
     onHit: () -> Unit,
     onStand: () -> Unit,
     onDoubleDown: () -> Unit,
@@ -405,108 +478,129 @@ private fun BlackjackTableContent(
     }
 
     if (!showFinalResults) {
-        val controlsEnabled = session.phase == BlackjackPhase.PLAYER_TURN && !session.isAnimating
-        val activeHand = session.activeHand
-        val canDouble = controlsEnabled && session.canDoubleActiveHand(availableCash)
-        val canSplit = controlsEnabled && session.canSplitActiveHand(availableCash)
-        val extraCost = activeHand?.wager ?: 0
-
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (session.isAnimating) {
-                Surface(
-                    color = NebulaColors.AnomalyViolet.copy(alpha = 0.14f),
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, NebulaColors.AnomalyViolet.copy(alpha = 0.55f)),
-                ) {
-                    Text(
-                        text = if (session.phase == BlackjackPhase.RESOLVED) {
-                            "Dealer revealing card..."
-                        } else {
-                            "Revealing cards..."
-                        },
-                        color = NebulaColors.AnomalyViolet,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                    )
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+        if (!isInteractive) {
+            Surface(
+                color = NebulaColors.CyanGlow.copy(alpha = 0.12f),
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, NebulaColors.CyanGlow.copy(alpha = 0.5f)),
             ) {
-                Button(
-                    onClick = onHit,
-                    enabled = controlsEnabled,
-                    modifier = Modifier.weight(1f).height(44.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = NebulaColors.CyanGlow,
-                        contentColor = Color(0xFF041422),
-                        disabledContainerColor = NebulaColors.SpaceSurfaceHigh,
-                        disabledContentColor = NebulaColors.TextMuted,
-                    ),
-                ) {
-                    Text("Hit", fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
-                }
-                Button(
-                    onClick = onStand,
-                    enabled = controlsEnabled,
-                    modifier = Modifier.weight(1f).height(44.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = NebulaColors.SafeEmerald,
-                        contentColor = Color(0xFF032117),
-                        disabledContainerColor = NebulaColors.SpaceSurfaceHigh,
-                        disabledContentColor = NebulaColors.TextMuted,
-                    ),
-                ) {
-                    Text("Stand", fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
-                }
+                Text(
+                    text = when {
+                        session.isAnimating && session.phase == BlackjackPhase.RESOLVED -> "Dealer revealing cards..."
+                        session.isAnimating -> "Revealing cards live..."
+                        else -> "Waiting for $playerName's move..."
+                    },
+                    color = NebulaColors.CyanGlow,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                )
             }
+        } else {
+            val controlsEnabled = session.phase == BlackjackPhase.PLAYER_TURN && !session.isAnimating
+            val activeHand = session.activeHand
+            val canDouble = controlsEnabled && session.canDoubleActiveHand(availableCash)
+            val canSplit = controlsEnabled && session.canSplitActiveHand(availableCash)
+            val extraCost = activeHand?.wager ?: 0
 
-            // Double Down & Split controls
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                OutlinedButton(
-                    onClick = onDoubleDown,
-                    enabled = canDouble,
-                    modifier = Modifier.weight(1f).height(40.dp),
-                    shape = RoundedCornerShape(11.dp),
-                    border = BorderStroke(
-                        1.dp,
-                        if (canDouble) NebulaColors.GoldUpgrade else NebulaColors.TileBorder.copy(alpha = 0.45f),
-                    ),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                ) {
-                    Text(
-                        text = if (canDouble) "Double (+₵$extraCost)" else "Double",
-                        color = if (canDouble) NebulaColors.GoldUpgrade else NebulaColors.TextMuted,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (session.isAnimating) {
+                    Surface(
+                        color = NebulaColors.AnomalyViolet.copy(alpha = 0.14f),
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, NebulaColors.AnomalyViolet.copy(alpha = 0.55f)),
+                    ) {
+                        Text(
+                            text = if (session.phase == BlackjackPhase.RESOLVED) {
+                                "Dealer revealing card..."
+                            } else {
+                                "Revealing cards..."
+                            },
+                            color = NebulaColors.AnomalyViolet,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                        )
+                    }
                 }
-                OutlinedButton(
-                    onClick = onSplit,
-                    enabled = canSplit,
-                    modifier = Modifier.weight(1f).height(40.dp),
-                    shape = RoundedCornerShape(11.dp),
-                    border = BorderStroke(
-                        1.dp,
-                        if (canSplit) NebulaColors.AnomalyViolet else NebulaColors.TileBorder.copy(alpha = 0.45f),
-                    ),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(
-                        text = if (canSplit) "Split (+₵$extraCost)" else "Split",
-                        color = if (canSplit) NebulaColors.AnomalyViolet else NebulaColors.TextMuted,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
+                    Button(
+                        onClick = onHit,
+                        enabled = controlsEnabled,
+                        modifier = Modifier.weight(1f).height(44.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = NebulaColors.CyanGlow,
+                            contentColor = Color(0xFF041422),
+                            disabledContainerColor = NebulaColors.SpaceSurfaceHigh,
+                            disabledContentColor = NebulaColors.TextMuted,
+                        ),
+                    ) {
+                        Text("Hit", fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
+                    }
+                    Button(
+                        onClick = onStand,
+                        enabled = controlsEnabled,
+                        modifier = Modifier.weight(1f).height(44.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = NebulaColors.SafeEmerald,
+                            contentColor = Color(0xFF032117),
+                            disabledContainerColor = NebulaColors.SpaceSurfaceHigh,
+                            disabledContentColor = NebulaColors.TextMuted,
+                        ),
+                    ) {
+                        Text("Stand", fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
+                    }
+                }
+
+                // Double Down & Split controls
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = onDoubleDown,
+                        enabled = canDouble,
+                        modifier = Modifier.weight(1f).height(40.dp),
+                        shape = RoundedCornerShape(11.dp),
+                        border = BorderStroke(
+                            1.dp,
+                            if (canDouble) NebulaColors.GoldUpgrade else NebulaColors.TileBorder.copy(alpha = 0.45f),
+                        ),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    ) {
+                        Text(
+                            text = if (canDouble) "Double (+₵$extraCost)" else "Double",
+                            color = if (canDouble) NebulaColors.GoldUpgrade else NebulaColors.TextMuted,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onSplit,
+                        enabled = canSplit,
+                        modifier = Modifier.weight(1f).height(40.dp),
+                        shape = RoundedCornerShape(11.dp),
+                        border = BorderStroke(
+                            1.dp,
+                            if (canSplit) NebulaColors.AnomalyViolet else NebulaColors.TileBorder.copy(alpha = 0.45f),
+                        ),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    ) {
+                        Text(
+                            text = if (canSplit) "Split (+₵$extraCost)" else "Split",
+                            color = if (canSplit) NebulaColors.AnomalyViolet else NebulaColors.TextMuted,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
                 }
             }
         }
@@ -543,16 +637,33 @@ private fun BlackjackTableContent(
             }
         }
 
-        Button(
-            onClick = onClose,
-            modifier = Modifier.fillMaxWidth().height(44.dp),
-            shape = RoundedCornerShape(12.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = NebulaColors.CyanGlow,
-                contentColor = Color(0xFF041422),
-            ),
-        ) {
-            Text("Back to Board", fontWeight = FontWeight.ExtraBold)
+        if (isInteractive) {
+            Button(
+                onClick = onClose,
+                modifier = Modifier.fillMaxWidth().height(44.dp),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = NebulaColors.CyanGlow,
+                    contentColor = Color(0xFF041422),
+                ),
+            ) {
+                Text("Back to Board", fontWeight = FontWeight.ExtraBold)
+            }
+        } else {
+            Surface(
+                color = NebulaColors.SpaceSurfaceHigh,
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, NebulaColors.TileBorder),
+            ) {
+                Text(
+                    text = "Waiting for $playerName to return to board...",
+                    color = NebulaColors.TextSecondary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                )
+            }
         }
     }
 }

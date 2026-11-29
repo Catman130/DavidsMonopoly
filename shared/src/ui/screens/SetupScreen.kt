@@ -64,6 +64,8 @@ fun SetupScreen(
     onStartGame: (List<PlayerSetupConfig>) -> Unit,
     onLoadSlot: (Int) -> Unit = {},
     onDeleteSlot: (Int) -> Unit = {},
+    onCreateOnlineLobby: () -> Unit = {},
+    onJoinOnlineLobby: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var playerCount by remember { mutableIntStateOf(2) }
@@ -122,6 +124,59 @@ fun SetupScreen(
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
                     )
+                }
+
+                // Online Multiplayer Code Lobby Card
+                Surface(
+                    color = NebulaColors.SpaceSurface,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.2.dp, NebulaColors.CyanGlow.copy(alpha = 0.65f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = "ONLINE MULTIPLAYER • CODE LOBBY",
+                            color = NebulaColors.CyanGlow,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 1.3.sp,
+                        )
+                        Text(
+                            text = "Host a room with a 6-character code, invite friends across devices, add AI bots (host only), and watch Orbital Blackjack live.",
+                            color = NebulaColors.TextSecondary,
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp,
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Button(
+                                onClick = onCreateOnlineLobby,
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = NebulaColors.CyanGlow,
+                                    contentColor = Color(0xFF041422),
+                                ),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text("Create Lobby", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                            }
+                            OutlinedButton(
+                                onClick = onJoinOnlineLobby,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.2.dp, NebulaColors.AnomalyViolet),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text("Join by Code", color = NebulaColors.AnomalyViolet, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                            }
+                        }
+                    }
                 }
 
                 // Saved Missions (3 Manual Slots)
