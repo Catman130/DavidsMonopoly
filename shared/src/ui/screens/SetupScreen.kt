@@ -2,7 +2,6 @@ package com.example.davidsmonopoly.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -39,7 +38,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -48,6 +46,7 @@ import com.example.davidsmonopoly.model.PawnType
 import com.example.davidsmonopoly.model.PlayerSetupConfig
 import com.example.davidsmonopoly.storage.SAVE_SLOT_COUNT
 import com.example.davidsmonopoly.storage.SaveSlotSummary
+import com.example.davidsmonopoly.ui.components.PawnPickerGrid
 import com.example.davidsmonopoly.ui.components.PawnToken
 import com.example.davidsmonopoly.ui.theme.NebulaColors
 
@@ -539,7 +538,7 @@ private fun PlayerSlotCard(
                 }
             }
 
-            // Pawn Picker Row
+            // Pawn Picker Grid (3×2 on phones so all 6 pawns fit on-screen, 6×1 on wide screens)
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
                     text = "PAWN: ${slot.pawn.displayName.uppercase()} — ${slot.pawn.tagline}",
@@ -548,52 +547,11 @@ private fun PlayerSlotCard(
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 0.7.sp,
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    for (pawn in PawnType.entries) {
-                        val isSelected = slot.pawn == pawn
-                        val isTaken = pawn in takenByOthers
-                        Surface(
-                            color = when {
-                                isSelected -> pawn.color.copy(alpha = 0.22f)
-                                isTaken -> NebulaColors.DeepSpace.copy(alpha = 0.4f)
-                                else -> NebulaColors.SpaceSurfaceHigh
-                            },
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(
-                                width = if (isSelected) 2.dp else 1.dp,
-                                color = when {
-                                    isSelected -> pawn.color
-                                    isTaken -> NebulaColors.TileBorder.copy(alpha = 0.35f)
-                                    else -> NebulaColors.TileBorder
-                                },
-                            ),
-                            modifier = Modifier
-                                .clickable(enabled = !isTaken) { onSelectPawn(pawn) }
-                                .padding(horizontal = 6.dp, vertical = 6.dp),
-                        ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier.widthIn(min = 44.dp),
-                            ) {
-                                PawnToken(
-                                    pawn = pawn,
-                                    size = 30.dp,
-                                    highlighted = isSelected,
-                                )
-                                Text(
-                                    text = pawn.displayName.substringBefore(" "),
-                                    color = if (isTaken) NebulaColors.TextMuted else NebulaColors.TextSecondary,
-                                    fontSize = 9.sp,
-                                    textAlign = TextAlign.Center,
-                                    maxLines = 1,
-                                )
-                            }
-                        }
-                    }
-                }
+                PawnPickerGrid(
+                    selectedPawn = slot.pawn,
+                    takenPawns = takenByOthers,
+                    onSelectPawn = onSelectPawn,
+                )
             }
         }
     }

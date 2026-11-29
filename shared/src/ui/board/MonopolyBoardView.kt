@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -58,6 +59,7 @@ import com.example.davidsmonopoly.model.PropertyOwnership
 import com.example.davidsmonopoly.ui.components.PawnToken
 import com.example.davidsmonopoly.ui.components.PropertyIconArtwork
 import com.example.davidsmonopoly.ui.components.SafeAreaShieldIcon
+import com.example.davidsmonopoly.ui.theme.LocalBaseDensity
 import com.example.davidsmonopoly.ui.theme.NebulaColors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -242,6 +244,9 @@ fun MonopolyBoardView(
             val translationY = viewportSize.height / 2f - (cameraState.cameraY * unitToPx) * totalScale
 
             // Transformed virtual 1430dp x 1430dp sci-fi board anchored at TopStart (0,0)
+            // Restore base unscaled density inside the fixed-dp zoomable board so tile headers never clip
+            val boardDensity = LocalBaseDensity.current ?: LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides boardDensity) {
             Box(
                 modifier = Modifier
                     .wrapContentSize(align = Alignment.TopStart, unbounded = true)
@@ -305,6 +310,7 @@ fun MonopolyBoardView(
                     isActivelyMoving = state.isMoving && activePlayer?.id == player.id,
                 )
             }
+        }
         }
         }
     }

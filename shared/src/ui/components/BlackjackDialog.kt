@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -57,6 +56,7 @@ import com.example.davidsmonopoly.game.MonopolyViewModel
 import com.example.davidsmonopoly.game.PlayingCard
 import com.example.davidsmonopoly.model.Player
 import com.example.davidsmonopoly.ui.theme.NebulaColors
+import com.example.davidsmonopoly.ui.theme.responsiveDialogWidth
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -87,8 +87,7 @@ fun BlackjackDialog(
             shape = RoundedCornerShape(20.dp),
             border = BorderStroke(2.dp, NebulaColors.AnomalyViolet),
             modifier = Modifier
-                .fillMaxWidth(0.94f)
-                .widthIn(max = 520.dp)
+                .responsiveDialogWidth(maxDesktopWidth = 540.dp, maxMobileWidth = 520.dp)
                 .heightIn(max = 700.dp),
         ) {
             Column(

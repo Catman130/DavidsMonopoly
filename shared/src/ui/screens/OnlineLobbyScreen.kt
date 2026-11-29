@@ -52,6 +52,7 @@ import com.example.davidsmonopoly.multiplayer.LobbyAiBot
 import com.example.davidsmonopoly.multiplayer.LobbyCodeGenerator
 import com.example.davidsmonopoly.multiplayer.LobbyState
 import com.example.davidsmonopoly.multiplayer.OnlineSessionState
+import com.example.davidsmonopoly.ui.components.PawnPickerGrid
 import com.example.davidsmonopoly.ui.components.PawnToken
 import com.example.davidsmonopoly.ui.theme.NebulaColors
 
@@ -856,48 +857,12 @@ private fun PawnSelectorRow(
     disabledPawns: Set<PawnType>,
     onSelect: (PawnType) -> Unit,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        for (pawn in PawnType.entries) {
-            val selected = pawn == selectedPawn
-            val taken = pawn in disabledPawns
-            Surface(
-                color = when {
-                    selected -> pawn.color.copy(alpha = 0.24f)
-                    taken -> NebulaColors.DeepSpace.copy(alpha = 0.45f)
-                    else -> NebulaColors.SpaceSurfaceHigh
-                },
-                shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(
-                    width = if (selected) 2.dp else 1.dp,
-                    color = when {
-                        selected -> pawn.color
-                        taken -> NebulaColors.TileBorder.copy(alpha = 0.3f)
-                        else -> NebulaColors.TileBorder
-                    },
-                ),
-                modifier = Modifier.clickable(enabled = !taken && !selected) { onSelect(pawn) },
-            ) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    PawnToken(pawn = pawn, size = 28.dp, highlighted = selected)
-                    Text(
-                        text = pawn.displayName,
-                        color = if (taken) NebulaColors.TextMuted else NebulaColors.TextSecondary,
-                        fontSize = 9.sp,
-                        maxLines = 1,
-                    )
-                }
-            }
-        }
-    }
+    PawnPickerGrid(
+        selectedPawn = selectedPawn,
+        takenPawns = disabledPawns,
+        onSelectPawn = onSelect,
+        allowReselectSelected = false,
+    )
 }
 
 @Composable

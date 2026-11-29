@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -79,6 +78,7 @@ import com.example.davidsmonopoly.ui.components.PropertyIconArtwork
 import com.example.davidsmonopoly.ui.components.QuantumDieView
 import com.example.davidsmonopoly.ui.components.SafeAreaShieldIcon
 import com.example.davidsmonopoly.ui.theme.NebulaColors
+import com.example.davidsmonopoly.ui.theme.responsiveDialogWidth
 import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.roundToInt
@@ -211,7 +211,8 @@ fun GameScreen(
                     onEndTurn = onEndTurn,
                     onOpenUpgrades = { showUpgradeManager = true },
                     onOpenBlackjack = onOpenBlackjack,
-                    modifier = Modifier.fillMaxWidth(),
+                    isDesktopPlatform = isDesktopPlatform,
+                    modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth(),
                 )
             }
         }
@@ -511,7 +512,7 @@ private fun TopHudBar(
             }
             // Save Slots & Mission Menu button
             HudMiniButton(
-                label = "SLOTS",
+                label = "MENU",
                 accent = NebulaColors.CyanGlow,
                 onClick = onOpenMenu,
             )
@@ -625,15 +626,20 @@ private fun CameraControlButton(
         shape = CircleShape,
         border = BorderStroke(1.dp, if (enabled) NebulaColors.TileBorder else NebulaColors.TileBorder.copy(alpha = 0.3f)),
         modifier = Modifier
-            .size(38.dp)
+            .height(38.dp)
+            .widthIn(min = 38.dp)
             .clickable(enabled = enabled, onClick = onClick),
     ) {
-        Box(contentAlignment = Alignment.Center) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.padding(horizontal = if (label.length > 1) 8.dp else 0.dp),
+        ) {
             Text(
                 text = label,
                 color = if (enabled) accent else NebulaColors.TextMuted,
                 fontSize = fontSize.sp,
                 fontWeight = FontWeight.ExtraBold,
+                maxLines = 1,
             )
         }
     }
@@ -648,12 +654,14 @@ private fun BottomActionDock(
     onEndTurn: () -> Unit,
     onOpenUpgrades: () -> Unit,
     onOpenBlackjack: () -> Unit,
+    isDesktopPlatform: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val active = state.currentPlayer ?: return
     val sectorsOwner = state.localOnlinePlayer ?: active
     val ownedCount = state.propertiesOwnedBy(sectorsOwner.id).size
     val isHumanTurn = state.isLocalPlayersTurn && state.turnPhase != TurnPhase.GAME_OVER
+    val actionButtonHeight = if (isDesktopPlatform) 46.dp else 42.dp
     val canPlayBlackjack = isHumanTurn &&
         !state.isMoving &&
         !state.hasPlayedBlackjackThisTurn &&
@@ -666,7 +674,7 @@ private fun BottomActionDock(
         shape = RoundedCornerShape(16.dp),
         border = BorderStroke(1.5.dp, active.pawn.color.copy(alpha = 0.65f)),
         shadowElevation = 8.dp,
-        modifier = modifier.widthIn(max = 720.dp),
+        modifier = modifier,
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -723,7 +731,7 @@ private fun BottomActionDock(
                             shape = RoundedCornerShape(11.dp),
                             border = BorderStroke(1.dp, NebulaColors.CyanGlow),
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                            modifier = Modifier.height(42.dp),
+                            modifier = Modifier.height(actionButtonHeight),
                         ) {
                             Text("Pass (${active.stasisPassCount})", color = NebulaColors.CyanGlow, fontSize = 11.sp, maxLines = 1)
                         }
@@ -733,7 +741,7 @@ private fun BottomActionDock(
                             shape = RoundedCornerShape(11.dp),
                             border = BorderStroke(1.dp, NebulaColors.AlertRose),
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                            modifier = Modifier.height(42.dp),
+                            modifier = Modifier.height(actionButtonHeight),
                         ) {
                             Text("Bail ₵${BoardCatalog.STASIS_BAIL_AMOUNT}", color = NebulaColors.AlertRose, fontSize = 11.sp, maxLines = 1)
                         }
@@ -766,7 +774,7 @@ private fun BottomActionDock(
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                     modifier = Modifier
                         .weight(0.95f)
-                        .height(42.dp),
+                        .height(actionButtonHeight),
                 ) {
                     Text(
                         text = primaryLabel,
@@ -788,7 +796,7 @@ private fun BottomActionDock(
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                     modifier = Modifier
                         .weight(0.85f)
-                        .height(42.dp),
+                        .height(actionButtonHeight),
                 ) {
                     Text(
                         text = if (state.hasPlayedBlackjackThisTurn) "Blackjack ✓" else "Blackjack",
@@ -807,7 +815,7 @@ private fun BottomActionDock(
                     shape = RoundedCornerShape(11.dp),
                     border = BorderStroke(1.dp, NebulaColors.GoldUpgrade.copy(alpha = 0.7f)),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                    modifier = Modifier.height(42.dp),
+                    modifier = Modifier.height(actionButtonHeight),
                 ) {
                     Text(
                         text = "Sectors ($ownedCount)",
@@ -850,11 +858,15 @@ private fun PurchaseOfferDialog(
         return
     }
 
-    Dialog(onDismissRequest = {}) {
+    Dialog(
+        onDismissRequest = {},
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
         Surface(
             color = NebulaColors.SpaceSurface,
             shape = RoundedCornerShape(18.dp),
             border = BorderStroke(2.dp, NebulaColors.CyanGlow),
+            modifier = Modifier.responsiveDialogWidth(maxDesktopWidth = 480.dp),
         ) {
             Column(
                 modifier = Modifier.padding(20.dp),
@@ -968,13 +980,16 @@ private fun OpponentRentRiskDialog(
     opponentRents: List<OpponentRentRisk>,
     onBack: () -> Unit,
 ) {
-    Dialog(onDismissRequest = onBack) {
+    Dialog(
+        onDismissRequest = onBack,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
         Surface(
             color = NebulaColors.SpaceSurface,
             shape = RoundedCornerShape(18.dp),
             border = BorderStroke(1.5.dp, NebulaColors.GoldUpgrade.copy(alpha = 0.85f)),
             modifier = Modifier
-                .fillMaxWidth()
+                .responsiveDialogWidth(maxDesktopWidth = 500.dp)
                 .heightIn(max = 560.dp),
         ) {
             Column(
@@ -1118,12 +1133,15 @@ private fun TestScenariosDialog(
 ) {
     val isArmed = state.forceNextHumanRollToBuyableProperty
 
-    Dialog(onDismissRequest = onDismiss) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
         Surface(
             color = NebulaColors.SpaceSurface,
             shape = RoundedCornerShape(18.dp),
             border = BorderStroke(1.5.dp, NebulaColors.AnomalyViolet.copy(alpha = 0.85f)),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.responsiveDialogWidth(maxDesktopWidth = 480.dp),
         ) {
             Column(
                 modifier = Modifier.padding(18.dp),
@@ -1268,14 +1286,17 @@ private fun EventCardDialog(
     val flipLiftScale = 1f + 0.05f * sin(rotation * PI / 180.0).toFloat()
     val showingBack = rotation <= 90f
 
-    Dialog(onDismissRequest = {}) {
+    Dialog(
+        onDismissRequest = {},
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
         Surface(
             color = NebulaColors.SpaceSurface,
             shape = RoundedCornerShape(18.dp),
             border = BorderStroke(2.dp, accent),
             shadowElevation = 10.dp,
             modifier = Modifier
-                .fillMaxWidth()
+                .responsiveDialogWidth(maxDesktopWidth = 460.dp)
                 .heightIn(min = 240.dp)
                 .graphicsLayer {
                     rotationY = rotation
@@ -1407,8 +1428,7 @@ private fun PropertyUpgradeManagerDialog(
             shape = RoundedCornerShape(18.dp),
             border = BorderStroke(1.5.dp, NebulaColors.GoldUpgrade.copy(alpha = 0.7f)),
             modifier = Modifier
-                .fillMaxWidth(0.94f)
-                .widthIn(max = 480.dp)
+                .responsiveDialogWidth(maxDesktopWidth = 500.dp, maxMobileWidth = 480.dp)
                 .heightIn(max = 640.dp),
         ) {
             Column(
@@ -1652,8 +1672,7 @@ private fun TileInspectorDialog(
                 },
             ),
             modifier = Modifier
-                .fillMaxWidth(0.94f)
-                .widthIn(max = 460.dp)
+                .responsiveDialogWidth(maxDesktopWidth = 480.dp, maxMobileWidth = 460.dp)
                 .heightIn(max = 640.dp),
         ) {
             Column(
@@ -1899,13 +1918,16 @@ private fun MissionLogDialog(
     state: GameUiState,
     onDismiss: () -> Unit,
 ) {
-    Dialog(onDismissRequest = onDismiss) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
         Surface(
             color = NebulaColors.SpaceSurface,
             shape = RoundedCornerShape(18.dp),
             border = BorderStroke(1.5.dp, NebulaColors.CyanGlow.copy(alpha = 0.6f)),
             modifier = Modifier
-                .fillMaxWidth()
+                .responsiveDialogWidth(maxDesktopWidth = 500.dp)
                 .heightIn(max = 480.dp),
         ) {
             Column(
@@ -1955,11 +1977,15 @@ private fun VictoryDialog(
     onNewGame: () -> Unit,
 ) {
     val ownedCount = state.propertiesOwnedBy(winner.id).size
-    Dialog(onDismissRequest = {}) {
+    Dialog(
+        onDismissRequest = {},
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
         Surface(
             color = NebulaColors.SpaceSurface,
             shape = RoundedCornerShape(20.dp),
             border = BorderStroke(2.dp, NebulaColors.GoldUpgrade),
+            modifier = Modifier.responsiveDialogWidth(maxDesktopWidth = 460.dp),
         ) {
             Column(
                 modifier = Modifier.padding(24.dp),
@@ -2022,8 +2048,7 @@ private fun SaveSlotsMenuDialog(
             shape = RoundedCornerShape(18.dp),
             border = BorderStroke(1.5.dp, NebulaColors.CyanGlow.copy(alpha = 0.7f)),
             modifier = Modifier
-                .fillMaxWidth(0.94f)
-                .widthIn(max = 460.dp)
+                .responsiveDialogWidth(maxDesktopWidth = 480.dp, maxMobileWidth = 460.dp)
                 .heightIn(max = 660.dp),
         ) {
             Column(
@@ -2265,13 +2290,16 @@ private fun TurnSummaryDialog(
     nextPlayerName: String?,
     onContinue: () -> Unit,
 ) {
-    Dialog(onDismissRequest = onContinue) {
+    Dialog(
+        onDismissRequest = onContinue,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
         Surface(
             color = NebulaColors.SpaceSurface,
             shape = RoundedCornerShape(18.dp),
             border = BorderStroke(1.5.dp, summary.playerPawn.color.copy(alpha = 0.85f)),
             modifier = Modifier
-                .fillMaxWidth()
+                .responsiveDialogWidth(maxDesktopWidth = 500.dp)
                 .heightIn(max = 560.dp),
         ) {
             Column(
@@ -2594,8 +2622,7 @@ private fun OnlineMatchMenuDialog(
             shape = RoundedCornerShape(18.dp),
             border = BorderStroke(1.5.dp, NebulaColors.CyanGlow.copy(alpha = 0.75f)),
             modifier = Modifier
-                .fillMaxWidth(0.94f)
-                .widthIn(max = 460.dp)
+                .responsiveDialogWidth(maxDesktopWidth = 480.dp, maxMobileWidth = 460.dp)
                 .heightIn(max = 600.dp),
         ) {
             Column(

@@ -1,8 +1,21 @@
 package com.example.davidsmonopoly.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -14,8 +27,12 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.davidsmonopoly.model.PawnType
 import com.example.davidsmonopoly.ui.theme.NebulaColors
 import kotlin.math.PI
@@ -314,6 +331,96 @@ fun QuantumDieView(
 
         for (pip in pips) {
             drawCircle(color = Color.White, radius = pipRadius, center = pip)
+        }
+    }
+}
+
+/**
+ * Responsive pawn picker that shows all 6 pawns in a 3×2 grid on phone widths
+ * (so every pawn fits on-screen without clipping or hidden scrolling) and a
+ * single 6-column row on wide tablet/desktop layouts.
+ */
+@Composable
+fun PawnPickerGrid(
+    selectedPawn: PawnType,
+    takenPawns: Set<PawnType>,
+    onSelectPawn: (PawnType) -> Unit,
+    modifier: Modifier = Modifier,
+    allowReselectSelected: Boolean = true,
+) {
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val columns = if (maxWidth < 460.dp) 3 else PawnType.entries.size
+        val rows = PawnType.entries.chunked(columns)
+
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            for (rowPawns in rows) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    for (pawn in rowPawns) {
+                        val isSelected = selectedPawn == pawn
+                        val isTaken = pawn in takenPawns
+                        val clickable = !isTaken && (allowReselectSelected || !isSelected)
+                        Surface(
+                            color = when {
+                                isSelected -> pawn.color.copy(alpha = 0.24f)
+                                isTaken -> NebulaColors.DeepSpace.copy(alpha = 0.42f)
+                                else -> NebulaColors.SpaceSurfaceHigh
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(
+                                width = if (isSelected) 2.dp else 1.dp,
+                                color = when {
+                                    isSelected -> pawn.color
+                                    isTaken -> NebulaColors.TileBorder.copy(alpha = 0.35f)
+                                    else -> NebulaColors.TileBorder
+                                },
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable(enabled = clickable) { onSelectPawn(pawn) },
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 4.dp, vertical = 7.dp),
+                            ) {
+                                PawnToken(
+                                    pawn = pawn,
+                                    size = 30.dp,
+                                    highlighted = isSelected,
+                                )
+                                Text(
+                                    text = if (columns == 3) {
+                                        pawn.displayName
+                                    } else {
+                                        pawn.displayName.substringBefore(" ")
+                                    },
+                                    color = when {
+                                        isSelected -> pawn.accentColor
+                                        isTaken -> NebulaColors.TextMuted
+                                        else -> NebulaColors.TextSecondary
+                                    },
+                                    fontSize = 10.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                    repeat(columns - rowPawns.size) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
+            }
         }
     }
 }
